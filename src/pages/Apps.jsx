@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { APP_CATEGORIES, APP_MODULES } from '../utils/appModules'
 import { handlePointerTilt } from '../utils/pointerTilt'
 import { saveVerticalScroll } from '../utils/scroll'
-import './Explore.css'
+import './ExploreShared.css'
 import './Apps.css'
 
 function AppArt({ id }) {

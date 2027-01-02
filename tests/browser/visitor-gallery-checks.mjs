@@ -1029,6 +1029,14 @@ async function mobileToolbarLayoutCase() {
         assert.ok(before.rail.bottom < expandedHeight, 'The rail fits above the expanded toolbar')
         assert.deepEqual(before.button, { bottomGap: 24, rightGap: 24 }, 'Back to Top starts in the visible bottom-right corner')
         assert.equal(await page.locator('.linen-browser-bottom-edge').count(), 0, 'No fixed strip covers gallery photos')
+        const edge = await rail.evaluate(element => {
+            const handle = element.querySelector('i').getBoundingClientRect()
+            const onRail = (x, y) => element.contains(document.elementFromPoint(x, y))
+            return { coarse: matchMedia('(pointer: coarse)').matches, track: onRail(innerWidth - 20, handle.bottom + 40),
+                handle: onRail(innerWidth - 40, handle.top + handle.height / 2) }
+        })
+        if (edge.coarse) assert.deepEqual(edge, { coarse: true, track: false, handle: true },
+            'A touch near the edge reaches the page; only the handle and the space beside it scroll')
         const loadedImage = await image.elementHandle()
         for (const height of [900, expandedHeight, 900]) {
             await page.setViewportSize({ width, height })

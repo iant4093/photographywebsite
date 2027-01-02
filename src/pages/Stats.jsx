@@ -12,7 +12,7 @@ import { start as startVideoHoverPreview, warmVideoHoverRuntime } from '../utils
 import ProgressiveImage from '../components/ProgressiveImage'
 import ShootingCalendar from '../components/ShootingCalendar'
 import './Stats.css'
-import { albumPath } from '../utils/albumRoutes'
+import { albumHandle, albumPath } from '../utils/albumRoutes'
 import { handlePointerTilt } from '../utils/pointerTilt'
 
 
@@ -247,14 +247,15 @@ function TimelineCard({ album, index, position }) {
     const startPreview = useCallback((trigger = 'hover') => {
         if (!canRunAlbumPreview(trigger)) return
         stopPreview()
+        const handle = albumHandle(album)
         const detailPromise = album.type === 'video' && !album.coverHlsUrl
-            ? prefetchPublicAlbum(album.albumId)
+            ? prefetchPublicAlbum(handle)
             : album.type !== 'video' && !['ready', 'unavailable'].includes(album.hoverPreviewStatus)
-                ? prefetchPublicAlbum(album.albumId)
+                ? prefetchPublicAlbum(handle)
                 : null
         const loadDetail = () => detailPromise
-            ? detailPromise.then((detail) => detail || prefetchPublicAlbum(album.albumId))
-            : prefetchPublicAlbum(album.albumId)
+            ? detailPromise.then((detail) => detail || prefetchPublicAlbum(handle))
+            : prefetchPublicAlbum(handle)
         if (album.type === 'video') {
             void warmVideoHoverRuntime()
             hoverController.current = startVideoHoverPreview({

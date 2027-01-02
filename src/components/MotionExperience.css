@@ -231,6 +231,25 @@
   }
 }
 
+/* A touch near the edge scrolls or taps the page. Only the handle, with an
+   invisible 44px wide area that moves with it, takes touches. */
+@media (pointer: coarse) {
+  .linen-site .editorial-progress { pointer-events: none; }
+  .linen-site .editorial-progress i { pointer-events: auto; }
+
+  .linen-site .editorial-progress i::before {
+    content: "";
+    position: absolute;
+    inset-block: -1px;
+    right: calc(-0.18rem - 1px);
+    width: 44px;
+  }
+}
+
+@media (pointer: coarse) and (min-width: 721px) {
+  .linen-site .editorial-progress i::before { right: calc(-0.25rem - 1px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .linen-site .editorial-progress {
     display: none;

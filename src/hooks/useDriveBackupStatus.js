@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchDriveBackupStatus, retryDriveBackup } from '../utils/adminApi'
 
+// A backup still running after this many checks is looked at again when the
+// tab is opened again, not forever.
+const MAX_ROUNDS = 20
+const isRunning = (item) => ['queued', 'syncing'].includes(item?.status)
+
 // Keyed on the sorted, de-duplicated id set: reordering or patching albums
 // never re-polls. Pass null (or []) until the catalog is complete so the whole
 // set is checked once, not again for every page that arrives.
@@ -16,11 +21,13 @@ export default function useDriveBackupStatus(albumIds, getIdToken, notify) {
         // Removing albums needs no new request when every remaining status is
         // known and settled; an explicit refresh always checks again.
         const known = polledRevision.current === revision && ids.every((id) => (
-            previous.current[id] && !['queued', 'syncing'].includes(previous.current[id].status)
+            previous.current[id] && !isRunning(previous.current[id])
         ))
         const controller = new AbortController()
         let timer
         let attempts = 0
+        let rounds = 0
+        let complete = false
         let polling = false
         async function poll() {
             if (document.hidden || polling || controller.signal.aborted || !ids.length) return
@@ -28,24 +35,28 @@ export default function useDriveBackupStatus(albumIds, getIdToken, notify) {
             window.clearTimeout(timer)
             try {
                 const token = await getIdToken()
+                // After one full check, only backups still running can change.
+                const asked = complete ? ids.filter((id) => isRunning(previous.current[id])) : ids
                 const items = []
-                for (let offset = 0; offset < ids.length; offset += 100) {
+                for (let offset = 0; offset < asked.length; offset += 100) {
                     if (controller.signal.aborted) return
-                    const result = await fetchDriveBackupStatus(token, ids.slice(offset, offset + 100), { signal: controller.signal })
+                    const result = await fetchDriveBackupStatus(token, asked.slice(offset, offset + 100), { signal: controller.signal })
                     items.push(...result.items)
                 }
                 if (controller.signal.aborted) return
-                const next = Object.fromEntries(items.map((item) => [item.albumId, item]))
+                const checked = Object.fromEntries(items.map((item) => [item.albumId, item]))
+                const next = complete ? { ...previous.current, ...checked } : checked
                 for (const item of items) {
-                    if (['queued', 'syncing'].includes(previous.current[item.albumId]?.status)) {
+                    if (isRunning(previous.current[item.albumId])) {
                         if (item.status === 'synced') notify('Google Drive backup updated.')
                         if (item.status === 'failed') notify('Your gallery is saved. A Drive backup needs attention; use Retry backup on the album.', 'error')
                     }
                 }
                 previous.current = next
+                complete = true
                 polledRevision.current = revision
                 setStatuses(next)
-                if (items.some((item) => ['queued', 'syncing'].includes(item.status))) {
+                if (items.some(isRunning) && ++rounds < MAX_ROUNDS) {
                     timer = window.setTimeout(poll, Math.min(30000, 3000 * 2 ** Math.min(attempts++, 3)))
                 }
             } catch {
@@ -57,7 +68,7 @@ export default function useDriveBackupStatus(albumIds, getIdToken, notify) {
                 polling = false
             }
         }
-        const visibility = () => { if (!document.hidden) { window.clearTimeout(timer); poll() } }
+        const visibility = () => { if (!document.hidden) { window.clearTimeout(timer); rounds = 0; if (!polling) complete = false; poll() } }
         if (ids.length && !known) poll()
         document.addEventListener('visibilitychange', visibility)
         return () => { controller.abort(); window.clearTimeout(timer); document.removeEventListener('visibilitychange', visibility) }

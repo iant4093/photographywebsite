@@ -57,6 +57,7 @@ vi.mock('./pages/UserDashboard', () => ({ default: () => <h1>Dashboard route</h1
 vi.mock('./pages/NotFound', () => ({ default: () => <h1>Not found route</h1> }))
 vi.mock('./pages/VideoGallery', () => ({ default: () => <h1>Video route</h1> }))
 vi.mock('./pages/SectionAlbums', () => ({ default: () => <h1>Section albums route</h1> }))
+vi.mock('./components/CameraCursor', () => ({ default: () => <i data-testid="cursor" /> }))
 vi.mock('./pages/Videos', () => ({ default: () => <h1>Videos route</h1> }))
 
 import App from './App'
@@ -78,6 +79,18 @@ describe('App routing shell', () => {
     expect(screen.getByRole('link', { name: 'Skip to main content' })).toHaveAttribute('href', '#main-content')
     expect(container.querySelector('main')).toHaveAttribute('id', 'main-content')
     expect(window.history.scrollRestoration).toBe('manual')
+  })
+
+  it('loads the camera cursor only where there is a mouse or trackpad', async () => {
+    const phone = render(<MemoryRouter><App /></MemoryRouter>)
+    expect(await screen.findByText('Footer')).toBeInTheDocument()
+    expect(screen.queryByTestId('cursor')).toBeNull()
+    phone.unmount()
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      matches: query === '(any-pointer: fine)', addEventListener: () => {}, removeEventListener: () => {},
+    }))
+    render(<MemoryRouter><App /></MemoryRouter>)
+    expect(await screen.findByTestId('cursor')).toBeInTheDocument()
   })
 
   it('removes the standard site chrome from the immersive gallery route', async () => {

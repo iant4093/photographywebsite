@@ -10,15 +10,15 @@ from pathlib import Path
 from . import config
 
 STATIC = Path(__file__).parent / "static"
-EXPLORE, APPS = "src/pages/Explore.css", "src/pages/Apps.css"
+EXPLORE_SHARED, EXPLORE, APPS = "src/pages/ExploreShared.css", "src/pages/Explore.css", "src/pages/Apps.css"
 # What each page loads, in order. "site" is on every page.
 BUNDLES = {
     "site": ("base.css", "src/index.css", "src/linen.css", "src/dark-theme.css", "src/components/SiteSelect.css", "src/components/NavDropdowns.css",
              "src/components/Footer.css", "src/components/AlbumHeader.css", "src/components/LegalPage.css", "site.css"),
     "section": ("src/pages/SectionAlbums.css", "src/components/SectionStats.css", "section.css"),
     "viewer": ("src/components/AccessibleLightbox.css", "viewer.css"),
-    "explore": (EXPLORE, "explore.css"),
-    "apps": (EXPLORE, APPS, "src/pages/DesktopApp.css", "src/pages/PhotoApp.css", "src/pages/TruongCam.css"),
+    "explore": (EXPLORE_SHARED, EXPLORE, "explore.css"),
+    "apps": (EXPLORE_SHARED, APPS, "src/pages/DesktopApp.css", "src/pages/PhotoApp.css", "src/pages/TruongCam.css"),
     "search": ("src/pages/Search.css", "search.css"),
     "stats": ("src/pages/Stats.css", "stats.css"),
     "tv": ("src/pages/TvMode.css", "tv.css"),

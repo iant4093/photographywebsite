@@ -47,6 +47,15 @@ describe('AlbumCard intent prefetch', () => {
         expect(prefetchPublicAlbum).toHaveBeenCalledExactlyOnceWith(album.albumId)
     })
 
+    it('prefetches under the address the album page will ask for', () => {
+        renderCard({ album: { ...album, slug: 'prague-2026' } })
+        const link = screen.getByRole('link', { name: /Public album/ })
+        expect(link).toHaveAttribute('href', '/album/prague-2026')
+        fireEvent.mouseEnter(link)
+        act(() => vi.advanceTimersByTime(250))
+        expect(prefetchPublicAlbum).toHaveBeenCalledExactlyOnceWith('prague-2026')
+    })
+
     it('cancels incidental hover', () => {
         renderCard()
         const link = screen.getByRole('link', { name: /Public album/ })

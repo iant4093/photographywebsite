@@ -41,7 +41,7 @@ function initialView(key) {
 // Returns `loading` (nothing to show yet), `loadingMore` (rows shown are only
 // part of the catalog), and `refreshing` (a complete earlier catalog is shown
 // while it is checked again).
-export default function useAdminAlbumCatalog(params, getIdToken, ownerEmail = '') {
+export default function useAdminAlbumCatalog(params, getIdToken, ownerEmail = '', enabled = true) {
     const key = snapshotKey(params, ownerEmail)
     const [view, setView] = useState(() => initialView(key))
     const [loading, setLoading] = useState(() => !view.complete)
@@ -90,6 +90,7 @@ export default function useAdminAlbumCatalog(params, getIdToken, ownerEmail = ''
     }, [view, key])
 
     useEffect(() => {
+        if (!enabled) return undefined
         const [params, ownerEmail] = JSON.parse(key)
         const controller = new AbortController()
         const changed = currentScope.current !== key
@@ -156,6 +157,6 @@ export default function useAdminAlbumCatalog(params, getIdToken, ownerEmail = ''
         }
         load()
         return () => controller.abort()
-    }, [key, getIdToken, revision])
+    }, [key, getIdToken, revision, enabled])
     return { albums, setAlbums, patch, remove, restore, loading, loadingMore, refreshing, catalogError, retry }
 }

@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import './Explore.css'
+import './ExploreShared.css'
 import './Apps.css'
 
 const randomEndpoint = 'https://photos-api.iantruongphotography.com/v1/photos/random'

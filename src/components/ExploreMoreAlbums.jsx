@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import AlbumCard from './AlbumCard'
 import VideoAlbumCard from './VideoAlbumCard'
 import { fetchAlbumsPage } from '../utils/api'
@@ -8,6 +8,7 @@ import {
     reconcilePublicCatalogItems,
     setCatalogSnapshot,
 } from '../utils/catalogState'
+import { waitForCatalogBrowse } from '../utils/catalogBrowse'
 import { selectExploreMoreAlbums } from '../utils/exploreMoreAlbums'
 
 export default function ExploreMoreAlbums({ album, mediaType = album.type === 'video' ? 'video' : 'photo' }) {
@@ -16,6 +17,7 @@ export default function ExploreMoreAlbums({ album, mediaType = album.type === 'v
     const category = album.category || 'Uncategorized'
     const scope = JSON.stringify([albumId, category, mediaType])
     const [result, setResult] = useState(null)
+    const placeRef = useRef(null)
 
     useEffect(() => {
         const controller = new AbortController()
@@ -23,7 +25,7 @@ export default function ExploreMoreAlbums({ album, mediaType = album.type === 'v
         const snapshot = getCatalogSnapshot(catalogKey)
         const hasFreshSnapshot = Boolean(snapshot && !snapshot.stale)
 
-        loadCompleteCatalog({
+        const load = () => loadCompleteCatalog({
             fetchPage: (cursor) => fetchAlbumsPage({
                 visibility: 'public',
                 type: mediaType,
@@ -34,7 +36,13 @@ export default function ExploreMoreAlbums({ album, mediaType = album.type === 'v
             initialCursor: hasFreshSnapshot ? snapshot.nextCursor : null,
             hasInitialPage: hasFreshSnapshot,
             signal: controller.signal,
-        }).then(({ items }) => {
+        })
+        // A list already in memory shows at once. A request waits until the
+        // visitor is near the end of the album.
+        const ready = hasFreshSnapshot && !snapshot.nextCursor
+            ? load()
+            : waitForCatalogBrowse(placeRef.current, controller.signal).then(load)
+        ready.then(({ items }) => {
             if (controller.signal.aborted) return
             const catalog = reconcilePublicCatalogItems(items, mediaType)
             if (!hasFreshSnapshot || snapshot.nextCursor) {
@@ -51,7 +59,7 @@ export default function ExploreMoreAlbums({ album, mediaType = album.type === 'v
         return () => controller.abort()
     }, [albumId, category, mediaType, scope])
 
-    if (result?.scope !== scope || !result.albums.length) return null
+    if (result?.scope !== scope || !result.albums.length) return <div ref={placeRef} />
 
     return (
         <section aria-labelledby={headingId} className="mt-16 border-t border-warm-border pt-10">

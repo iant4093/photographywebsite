@@ -11,7 +11,7 @@ import { ColorWheel, ToneCurve } from '../editor/DirectControls'
 import { anchoredPan } from '../editor/directControlMath'
 import { createLivePreviewRenderer } from '../editor/livePreviewRenderer'
 import { workerRequest } from '../editor/workerClient'
-import './Explore.css'
+import './ExploreShared.css'
 import './Editor.css'
 import '../components/DisclosureMotion.css'
 

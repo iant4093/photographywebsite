@@ -130,7 +130,7 @@ describe('ExploreMoreAlbums', () => {
         const freshPage = deferred()
         api.fetchAlbumsPage.mockReturnValueOnce(freshPage.promise)
 
-        render(view(album('current')))
+        await act(async () => { render(view(album('current'))) })
 
         expect(cardRoutes()).toEqual([])
         expect(api.fetchAlbumsPage).toHaveBeenCalledOnce()
@@ -150,7 +150,7 @@ describe('ExploreMoreAlbums', () => {
         })
         api.fetchAlbumsPage.mockReturnValue(laterPage.promise)
 
-        render(view(album('current')))
+        await act(async () => { render(view(album('current'))) })
 
         expect(api.fetchAlbumsPage).toHaveBeenCalledWith({
             visibility: 'public', type: 'photo', limit: 100, cursor: 'cached-cursor',
@@ -224,9 +224,10 @@ describe('ExploreMoreAlbums', () => {
         const videoPage = deferred()
         api.fetchAlbumsPage.mockReturnValueOnce(oldPage.promise).mockReturnValueOnce(videoPage.promise)
         const { rerender } = render(view(album('current')))
+        await waitFor(() => expect(api.fetchAlbumsPage).toHaveBeenCalledOnce())
         const photoSignal = api.fetchAlbumsPage.mock.calls[0][1].signal
 
-        rerender(view(album('current', { type: 'video' })))
+        await act(async () => { rerender(view(album('current', { type: 'video' }))) })
 
         expect(photoSignal.aborted).toBe(true)
         expect(api.fetchAlbumsPage).toHaveBeenLastCalledWith({
@@ -240,6 +241,25 @@ describe('ExploreMoreAlbums', () => {
         expect(cardRoutes()).toEqual(['/video/video-peer'])
         expect(getCatalogSnapshot('public-photos')).toBeNull()
         expect(getCatalogSnapshot('public-videos').items[0].albumId).toBe('video-peer')
+    })
+
+    it('asks for the other albums only when the end of the album is near, and not at all after leaving', async () => {
+        const top = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top: 5000 })
+        api.fetchAlbumsPage.mockResolvedValue({ items: [album('current'), album('peer')], nextCursor: null })
+        const left = render(view(album('current')))
+        await act(async () => { window.dispatchEvent(new Event('scroll')) })
+        expect(api.fetchAlbumsPage).not.toHaveBeenCalled()
+        left.unmount()
+        top.mockReturnValue({ top: 900 })
+        await act(async () => { window.dispatchEvent(new Event('scroll')) })
+        expect(api.fetchAlbumsPage).not.toHaveBeenCalled()
+
+        top.mockReturnValue({ top: 5000 })
+        render(view(album('current')))
+        top.mockReturnValue({ top: 900 })
+        await act(async () => { window.dispatchEvent(new Event('scroll')) })
+        expect(api.fetchAlbumsPage).toHaveBeenCalledOnce()
+        expect(cardRoutes()).toEqual(['/album/peer'])
     })
 
     it('leaves the optional section hidden when the catalog fails', async () => {
