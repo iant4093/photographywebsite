@@ -54,10 +54,17 @@ route overrides below apply to all callers combined, not to each visitor:
 
 | Routes | Requests/second | Burst |
 |---|---:|---:|
-| Login, login challenge, contact, album/shared print, print session | 2 | 10 |
-| Album/shared ZIP, download URL, and original comparison | 5 | 20 |
+| Login, login challenge, contact | 20 | 40 |
+| Album/shared ZIP, download URL, and original comparison | 20 | 40 |
 | Analytics event ingestion | 10 | 25 |
 | Public Explore | 5 | 15 |
+
+The first two rows stay above what one address can send before the WAF stops
+it (about 17 a second), so one visitor can't use them up for everyone; the
+per-address limits in the code reject that visitor. Past a function's reserved
+concurrency callers get a server error, so a flood can also raise the "Website
+features failing" alarm: check the access log for one busy address before
+rolling back a release.
 
 Every other route uses the stage default, including gallery lists, details, and
 uploads. Detailed route metrics are off.
@@ -218,7 +225,8 @@ missing or longer than 256 characters, are rejected before any key fetch.
 
 Login, login challenge, contact, and shared-album viewing apply the per-IP rate
 limit before Turnstile verification. Login and login challenge then apply a
-per-user limit after Turnstile.
+per-user limit after Turnstile. The passkey step has no Turnstile check, so it
+counts per sign-in session and never uses up that email's code tries.
 
 ZIP status, download URL, original comparison, and print requests that name an
 album ID first check the local cache of confirmed denials

@@ -173,7 +173,10 @@ class PasskeyChallengeTests(unittest.TestCase):
             response = complete_challenge.handler(self._event(), None)
         self.assertEqual(response["statusCode"], 200)
         turnstile.assert_not_called()
-        self.assertEqual(limits.call_count, 2)
+        # A passkey try must not use up the code tries of the email it names.
+        self.assertEqual([call.args[:2] for call in limits.call_args_list], [
+            ("unknown", "login_challenge_ip"), ("opaque-session-value", "login_challenge_session"),
+        ])
         arguments = respond.call_args.kwargs
         self.assertEqual(arguments["ChallengeName"], "WEB_AUTHN")
         self.assertEqual(arguments["ChallengeResponses"]["USERNAME"], "admin@example.com")
