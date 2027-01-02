@@ -238,23 +238,27 @@ export function reliefMaps(texture, { strength = 2.2, roughness = [0.95, 0.6], i
 // with the picture it is there ahead of the visit (roomPrebuild).
 // (Two shaders of three's own hold the picture up for it: only when nothing moves.
 // Till then it mirrors the dark.)
-const mirrors = new WeakMap()
+// (A renderer that takes another's place draws it again, into the same: what shines
+// may be kept from visit to visit.)
+const mirrors = new Map()
+let mirrorMaker = null
 // How large such a picture is painted. (One size: one pair of shaders.)
 export const MIRROR_SIZE = [1024, 512]
 export function mirrored(picture) {
     const renderer = kitRenderer
     if (!renderer) return picture
-    if (!mirrors.has(renderer)) mirrors.set(renderer, { maker: new THREE.PMREMGenerator(renderer), made: new Map() })
-    const { maker, made } = mirrors.get(renderer)
-    if (!made.has(picture)) {
-        const target = mirrorFor(maker, picture)
-        made.set(picture, target)
+    if (mirrorMaker?.renderer !== renderer) mirrorMaker = { renderer, maker: new THREE.PMREMGenerator(renderer) }
+    const { maker } = mirrorMaker
+    if (!mirrors.has(picture)) mirrors.set(picture, { target: mirrorFor(maker, picture), by: null })
+    const mirror = mirrors.get(picture)
+    if (mirror.by !== renderer) {
+        mirror.by = renderer
         // (Laid out again: another picture's may have been of another size.)
-        const make = () => { mirrorFor(maker, picture); maker.fromEquirectangular(picture, target) }
+        const make = () => { mirrorFor(maker, picture); maker.fromEquirectangular(picture, mirror.target) }
         if (museumStandsStill()) make()
         else whenStill(make)
     }
-    return made.get(picture).texture
+    return mirror.target.texture
 }
 // Room for it, as three lays it out itself, which has no other name for that.
 export function mirrorFor(maker, { image }) {
