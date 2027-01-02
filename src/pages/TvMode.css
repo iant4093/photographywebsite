@@ -175,6 +175,9 @@
   display: grid;
   gap: 1rem;
   width: min(22rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 5.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 1.1rem;
   border: 1px solid var(--tv-line);
   border-radius: 1rem;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { parseHlsVariants, qualityLabel, qualityOptions } from '../utils/hlsSource'
-import { mediaDisplayUrl, mediaHlsUrl, mediaThumbnailUrl } from '../utils/mediaUrls'
+import { mediaDisplayUrl, mediaExpiresAt, mediaHlsUrl, mediaThumbnailUrl } from '../utils/mediaUrls'
 import VideoControls from './VideoControls'
 import './DisclosureMotion.css'
 
@@ -39,6 +39,20 @@ export default function VideoPlayer({ videoInfo, autoplay = true, controls = tru
     const hlsUrl = mediaHlsUrl(videoInfo)
     const hlsFailed = Boolean(hlsUrl && failedHlsUrl === hlsUrl)
     const useHls = Boolean(hlsUrl && !hlsFailed)
+    // A protected video asked for after its access ran out is refused. Renewed
+    // access keeps the same address, so start the video again when it arrives.
+    const expiresAt = mediaExpiresAt(videoInfo)
+    const expiresAtRef = useRef(expiresAt)
+    useEffect(() => { expiresAtRef.current = expiresAt }, [expiresAt])
+    const [refused, setRefused] = useState(null)
+    const [restarts, setRestarts] = useState(0)
+    if (refused && (refused.source !== rawUrl || expiresAt > refused.expiresAt)) {
+        setRefused(null)
+        if (refused.source === rawUrl) {
+            setFailedHlsUrl('')
+            setRestarts(restarts + 1)
+        }
+    }
 
     useEffect(() => {
         const video = videoRef.current
@@ -56,7 +70,10 @@ export default function VideoPlayer({ videoInfo, autoplay = true, controls = tru
             setFailedHlsUrl(hlsUrl)
         }
         const reportRawError = () => {
-            if (!disposed) onMediaErrorRef.current?.()
+            if (disposed) return
+            const accessEnd = expiresAtRef.current
+            if (accessEnd && Date.now() >= accessEnd) setRefused({ source: rawUrl, expiresAt: accessEnd })
+            onMediaErrorRef.current?.()
         }
 
         if (!useHls) {
@@ -167,7 +184,7 @@ export default function VideoPlayer({ videoInfo, autoplay = true, controls = tru
             video.removeAttribute('src')
             video.load()
         }
-    }, [autoplay, hlsUrl, rawUrl, useHls])
+    }, [autoplay, hlsUrl, rawUrl, restarts, useHls])
 
     return (
         <div ref={playerRef} className="site-video-player">

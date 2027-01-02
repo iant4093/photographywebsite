@@ -202,7 +202,9 @@ export function AuthProvider({ children }) {
             } catch {
                 // Treat unreadable/expired browser state as signed out.
             } finally {
-                if (current()) setLoading(false)
+                // A refused renewal deletes the saved sign-in, which ends this
+                // restore too: the visitor is signed out, not still loading.
+                if (current() || (active && generation === sessionGeneration.current && !persistentIdentity())) setLoading(false)
             }
         }
 
@@ -425,11 +427,18 @@ export function AuthProvider({ children }) {
         if (user?.getUsername && cognitoUser.getUsername() !== user.getUsername()) {
             throw new Error('Your session changed. Please try again.')
         }
-        const session = await accountRead(cognitoUser, 'getSession', () => assertCurrentSession(generation))
+        let session
+        try {
+            session = await accountRead(cognitoUser, 'getSession', () => assertCurrentSession(generation))
+        } catch (error) {
+            // A refused renewal deletes the saved sign-in, so show it as ended.
+            if (generation === sessionGeneration.current && !hasPersistentCredentials()) clearSessionState()
+            throw error
+        }
         assertCurrentSession(generation)
         if (identity !== persistentIdentity()) throw new Error('Your session changed. Please try again.')
         return session.getIdToken().getJwtToken()
-    }, [assertCurrentSession, user])
+    }, [assertCurrentSession, clearSessionState, user])
 
     const value = useMemo(() => ({
         user,

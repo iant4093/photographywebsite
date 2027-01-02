@@ -277,10 +277,30 @@ describe('SharedAlbum access and gallery', () => {
     expect(screen.queryByRole('heading', { name: 'Shared Photos' })).toBeNull()
   })
 
-  it('asks for new links once when several photos fail together', async () => {
+  it('stops asking for new links only once they have come', async () => {
     await openShared()
-    for (const photo of screen.getAllByRole('img', { name: /^Item/ })) fireEvent.error(photo)
-    expect(refresh.request).toHaveBeenCalledExactlyOnceWith('media-error')
+    const fail = () => { for (const photo of screen.getAllByRole('img', { name: /^Item/ })) fireEvent.error(photo) }
+    const renew = async (reason) => {
+      let attempt
+      act(() => { attempt = refresh.callback(reason, { signal: new AbortController().signal }).catch(() => {}) })
+      await act(async () => { fireEvent.click(await screen.findByText('Solve security check')); await attempt })
+    }
+    fail()
+    expect(refresh.request).toHaveBeenCalledWith('media-error')
+    // A failed renewal on a weak signal must not be the last one.
+    api.fetchSharedAlbum.mockRejectedValueOnce(new Error('offline'))
+    await renew('media-error')
+    refresh.request.mockClear()
+    fail()
+    expect(refresh.request).toHaveBeenCalled()
+    // With new links in hand, a photo that still fails is missing.
+    await renew('media-error')
+    refresh.request.mockClear()
+    fail()
+    expect(refresh.request).not.toHaveBeenCalled()
+    await renew('expiry')
+    fail()
+    expect(refresh.request).toHaveBeenCalled()
   })
 
   it('checks one original with the share grant while retaining verification and selection', async () => {

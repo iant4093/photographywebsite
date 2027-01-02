@@ -43,6 +43,17 @@ describe('browser editor adjustments', () => {
         expect([...grey]).toEqual([...expected])
     })
 
+    it('keeps brighter tones at least as bright when highlights are pulled far down', () => {
+        const greys = Array.from({ length: 128 }, (_, index) => 128 + index)
+        const pixels = new Uint8ClampedArray(greys.flatMap((value) => [value, value, value, 255]))
+        for (const [exposure, highlights] of [[1.5, -100], [1, -100], [2, -60], [0, -100]]) {
+            const output = processImagePixels(pixels, greys.length, 1, { ...freshAdjustments(), exposure, highlights })
+            const values = greys.map((_, index) => output[index * 4])
+            expect(values).toEqual([...values].sort((left, right) => left - right))
+            expect(values[0]).toBeGreaterThan(90)
+        }
+    })
+
     it('copies untouched pixels exactly and reports bounded processing progress', () => {
         const pixels = new Uint8ClampedArray([12, 34, 56, 78, 210, 190, 170, 255])
         const progress = []

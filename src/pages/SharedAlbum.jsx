@@ -129,7 +129,7 @@ export default function SharedAlbum({ theme = 'light' }) {
             setImages(current => reason === 'media-error' ? nextImages
                 : reuseOriginalPreviews(current, nextImages, { albumId: nextAlbum.albumId }))
             setMediaError('')
-            if (reason !== 'media-error') mediaErrorReported.current = false
+            mediaErrorReported.current = reason === 'media-error'
         } catch (err) {
             if (signal?.aborted || err?.name === 'AbortError') throw err
             if (err?.status === 404) {
@@ -148,11 +148,10 @@ export default function SharedAlbum({ theme = 'light' }) {
         }
     }, [code, resetLightbox])
     const requestMediaRefresh = useMediaExpiryRefresh(images, refreshMedia)
-    // Many photos can fail together, and a missing file fails every time. Ask
-    // once, and again only after the links were renewed on schedule.
+    // A missing file fails every time. Once new links have come, ask again only
+    // after the next renewal on schedule.
     const handleMediaError = useCallback(() => {
         if (mediaErrorReported.current) return
-        mediaErrorReported.current = true
         void requestMediaRefresh('media-error')
     }, [requestMediaRefresh])
     const { images: lightboxImages, refreshOriginal } = usePhotoOriginalRefresh(activeImages, { albumId: album?.albumId, shareCode: code })
