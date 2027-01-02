@@ -391,6 +391,23 @@ describe('ManageAlbums', () => {
     expect(api.deleteAlbum).not.toHaveBeenCalled()
   })
 
+  it('saves only the details that were changed, so another tab’s edits stay', async () => {
+    mounted()
+    await chooseAction('Summer', 'Edit details')
+    fireEvent.change(screen.getByDisplayValue('A trip'), { target: { value: 'Two trips' } })
+    // The title was changed in another tab since this list loaded.
+    api.updateAlbum.mockResolvedValueOnce({ ...albums[0], title: 'Renamed elsewhere', description: 'Two trips' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.updateAlbum).toHaveBeenCalledWith('admin-token', 'photo', { description: 'Two trips' }))
+    expect(await screen.findByRole('heading', { level: 3, name: 'Renamed elsewhere' })).toBeInTheDocument()
+
+    await chooseAction('Renamed elsewhere', 'Edit details')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit details' })).toBeNull())
+    expect(screen.getByText('Album updated.')).toBeInTheDocument()
+    expect(api.updateAlbum).toHaveBeenCalledTimes(1)
+  })
+
   it('shows, moves, cancels, and publishes scheduled link-only albums', async () => {
     const later = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
     later.setSeconds(0, 0)
@@ -634,6 +651,27 @@ describe('ManageAlbums', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('Album updated.')).toBeInTheDocument()
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['Alps', 'Birds', 'City'])
+  })
+
+  it('renews access once when a protected video is refused in the thumbnail editor', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    const client = { ...albums[3], visibility: 'unlisted' }
+    api.fetchAlbumsFilteredPage.mockResolvedValue({ items: [client], nextCursor: null })
+    api.fetchAlbumMediaPage.mockResolvedValue({ album: client, items: [{ id: 'one', rawKey: 'albums/video/one.mp4', url: 'https://cdn.test/one.mp4' }], nextCursor: null })
+    const { container } = mounted('/admin/manage?type=video&scope=unlisted')
+    await chooseAction('Film', 'Add or remove videos')
+    fireEvent.click(await screen.findByTitle('Change thumbnail'))
+    const video = container.querySelector('video')
+    load.mockClear()
+    const calls = api.fetchAlbumMediaPage.mock.calls.length
+    await act(async () => { fireEvent.error(video) })
+    expect(api.fetchAlbumMediaPage).toHaveBeenLastCalledWith('admin-token', 'video', { limit: 1 })
+    expect(load).toHaveBeenCalledTimes(1)
+    await act(async () => { fireEvent.error(video) })
+    expect(api.fetchAlbumMediaPage).toHaveBeenCalledTimes(calls + 1)
+    expect(load).toHaveBeenCalledTimes(1)
+    load.mockRestore()
   })
 
   it('renews access when a protected photo stops opening in the viewer', async () => {

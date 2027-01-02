@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
-function ScrubberFrame({ label, videoProps, time, duration, onChange }) {
+function ScrubberFrame({ label, videoProps, time, duration, onChange, disabled }) {
     const id = useId()
     return (
         <div className="admin-albums-scrubber">
@@ -19,6 +19,7 @@ function ScrubberFrame({ label, videoProps, time, duration, onChange }) {
                         step="1"
                         value={time}
                         onChange={onChange}
+                        disabled={disabled}
                         aria-valuetext={`${time} seconds`}
                     />
                     <span>{Math.floor(duration)}s</span>
@@ -28,8 +29,9 @@ function ScrubberFrame({ label, videoProps, time, duration, onChange }) {
     )
 }
 
-// Picks a thumbnail time for a video that is about to be uploaded.
-export function VideoThumbnailScrubber({ file, time, onTimeChange }) {
+// Picks a thumbnail time for a video that is about to be uploaded. The time is
+// read when the upload starts, so the slider is locked from then on.
+export function VideoThumbnailScrubber({ file, time, onTimeChange, disabled = false }) {
     const videoRef = useRef(null)
     const [duration, setDuration] = useState(0)
     const url = useMemo(() => URL.createObjectURL(file), [file])
@@ -58,6 +60,7 @@ export function VideoThumbnailScrubber({ file, time, onTimeChange }) {
             label={file.name}
             videoProps={url ? { ref: videoRef, src: url, onLoadedMetadata: handleLoadedMetadata } : {}}
             time={time}
+            disabled={disabled}
             duration={duration}
             onChange={handleChange}
         />
@@ -65,8 +68,10 @@ export function VideoThumbnailScrubber({ file, time, onTimeChange }) {
 }
 
 // Scrubber for an already-uploaded video identified by URL (thumbnail re-generation).
-export function VideoThumbnailFromUrl({ videoUrl, time, onTimeChange, onVideoRef }) {
+// Access to a protected video runs out, so a refusal renews it and tries once more.
+export function VideoThumbnailFromUrl({ videoUrl, time, onTimeChange, onVideoRef, onRefused }) {
     const videoRef = useRef(null)
+    const renewed = useRef(false)
     const [duration, setDuration] = useState(0)
 
     const setRef = (el) => {
@@ -89,6 +94,14 @@ export function VideoThumbnailFromUrl({ videoUrl, time, onTimeChange, onVideoRef
         }
     }
 
+    const handleError = async (e) => {
+        console.error('VideoThumbnailFromUrl load error:', e.target.error)
+        if (renewed.current) return
+        renewed.current = true
+        await onRefused?.()
+        videoRef.current?.load()
+    }
+
     return (
         <ScrubberFrame
             label={videoUrl.split('/').pop()}
@@ -96,7 +109,7 @@ export function VideoThumbnailFromUrl({ videoUrl, time, onTimeChange, onVideoRef
                 ref: setRef,
                 src: videoUrl,
                 onLoadedMetadata: handleLoadedMetadata,
-                onError: (e) => console.error('VideoThumbnailFromUrl load error:', e.target.error),
+                onError: handleError,
                 crossOrigin: 'anonymous',
             }}
             time={time}

@@ -3962,9 +3962,11 @@ Resources:
                 - s3:PutObject
                 - s3:PutObjectTagging
                 # Large videos: check the uploaded parts before joining them,
-                # and confirm a finished file's size on a retried completion.
+                # and confirm a finished file's size on a retried completion,
+                # which S3 refuses without read access.
                 - s3:ListMultipartUploadParts
                 - s3:GetObjectAttributes
+                - s3:GetObject
               Resource:
                 - !Sub '${ImagesBucket.Arn}/albums/*'
       Events:

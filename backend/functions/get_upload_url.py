@@ -237,8 +237,6 @@ def _complete_multipart(body):
         if error.response.get("Error", {}).get("Code") != "NoSuchUpload":
             raise
         # A retry after a lost response: the first call already finished it.
-        # GetObjectAttributes reports the size without granting read access
-        # to the photo bytes themselves.
         try:
             attributes = s3.get_object_attributes(Bucket=bucket_name(), Key=key, ObjectAttributes=["ObjectSize"])
         except ClientError:
