@@ -116,18 +116,21 @@ export default function VideoPlayer({ videoInfo, autoplay = true, controls = tru
                 const options = qualityOptions(variants.map(variant => ({ ...variant, value: variant.url })))
                 const select = (value) => {
                     if (disposed) return
-                    const resume = !video.paused
-                    // After the end, playing starts over; the last moment would only end again.
-                    const time = video.ended ? 0 : video.currentTime
-                    const rate = video.playbackRate
-                    restoreTime = () => {
-                        video.removeEventListener('loadedmetadata', restoreTime)
-                        restoreTime = null
-                        try { video.currentTime = time } catch { /* unseekable until data arrives */ }
-                        video.playbackRate = rate
-                        if (resume) video.play().catch(() => {})
+                    // A second pick before the first has loaded keeps the first one's moment.
+                    if (!restoreTime) {
+                        const resume = !video.paused
+                        // After the end, playing starts over; the last moment would only end again.
+                        const time = video.ended ? 0 : video.currentTime
+                        const rate = video.playbackRate
+                        restoreTime = () => {
+                            video.removeEventListener('loadedmetadata', restoreTime)
+                            restoreTime = null
+                            try { video.currentTime = time } catch { /* unseekable until data arrives */ }
+                            video.playbackRate = rate
+                            if (resume) video.play().catch(() => {})
+                        }
+                        video.addEventListener('loadedmetadata', restoreTime)
                     }
-                    video.addEventListener('loadedmetadata', restoreTime)
                     video.src = value === 'auto' ? hlsUrl : value
                     publish(options, select, value)
                 }

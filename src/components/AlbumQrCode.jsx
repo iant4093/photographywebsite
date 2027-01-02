@@ -1,12 +1,14 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useContext, useState } from 'react'
 import AccessibleLightbox from './AccessibleLightbox'
+import { AlbumQrContext } from '../context/albumQr'
 import { rememberLightboxTrigger } from '../utils/lightboxOrigin'
 
 export default function AlbumQrCode({ albumTitle, qrCodeUrl, onLoadError }) {
-    const [open, setOpen] = useState(false)
+    const ownState = useState(false)
+    const [open, setOpen] = useContext(AlbumQrContext) || ownState
     const [imageError, setImageError] = useState(false)
     const [ready, setReady] = useState(false)
-    const close = useCallback(() => setOpen(false), [])
+    const close = useCallback(() => setOpen(false), [setOpen])
 
     if (!qrCodeUrl) return null
 

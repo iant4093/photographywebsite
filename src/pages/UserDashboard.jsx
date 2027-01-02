@@ -185,6 +185,7 @@ function UserDashboard() {
         setImages([])
         resetLightbox()
         setMediaError('')
+        setZipError('')
         const loadedImages = await loadSelectedImages(album).catch(() => [])
         if (randomPhoto && loadedImages.length && selectedImageScopeRef.current?.albumId === album.albumId) {
             openPhoto(loadedImages[Math.floor(Math.random() * loadedImages.length)], origin)
