@@ -21,6 +21,8 @@ function Navbar({ theme = 'light', onToggleTheme = () => {}, showThemeToggle = t
     const scrollHomeAfterMenu = useRef(false)
     // Hover dropdowns only load where the desktop links are shown to a pointer.
     const hoverDropdowns = useMediaQuery('(hover: hover) and (min-width: 1080px)')
+    // Turning a tablet sideways shows the desktop links and hides the Close button.
+    if (useMediaQuery('(min-width: 1080px)') && isMenuOpen) setIsMenuOpen(false)
     // On the narrowest phones the logo stands alone so the header icons fit on one line.
     const compactBrand = useMediaQuery('(max-width: 359px)')
     const photoActive = pathname === '/' || pathname.startsWith('/album/') || pathname.startsWith('/sections/photo/')

@@ -46,11 +46,16 @@ describe('browser editor adjustments', () => {
     it('keeps brighter tones at least as bright when highlights are pulled far down', () => {
         const greys = Array.from({ length: 128 }, (_, index) => 128 + index)
         const pixels = new Uint8ClampedArray(greys.flatMap((value) => [value, value, value, 255]))
-        for (const [exposure, highlights] of [[1.5, -100], [1, -100], [2, -60], [0, -100]]) {
-            const output = processImagePixels(pixels, greys.length, 1, { ...freshAdjustments(), exposure, highlights })
+        for (const [exposure, highlights, others, darkest = 90] of [
+            [1.5, -100], [1, -100], [2, -60], [0, -100],
+            [1, -100, { whites: -50 }], [1.5, -100, { whites: -100 }, 60], [1.5, -100, { shadows: -50 }],
+            [1, -100, { blacks: 50 }], [3, -80, { whites: -60, shadows: -40, blacks: 30 }, 40],
+        ]) {
+            const output = processImagePixels(pixels, greys.length, 1, { ...freshAdjustments(), exposure, highlights, ...others })
             const values = greys.map((_, index) => output[index * 4])
-            expect(values).toEqual([...values].sort((left, right) => left - right))
-            expect(values[0]).toBeGreaterThan(90)
+            // Below white, pulling several sliders may bend the curve by a hair.
+            expect(values.every((value, index) => value >= Math.max(...values.slice(0, index + 1)) - (others ? 3 : 0))).toBe(true)
+            expect(values[0]).toBeGreaterThan(darkest)
         }
     })
 

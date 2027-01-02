@@ -29,6 +29,7 @@ import AlbumCard from './AlbumCard'
 import BackToTop from './BackToTop'
 import DocumentMetadata from './DocumentMetadata'
 import Navbar from './Navbar'
+import { resizableScreen } from '../test/resizableScreen'
 import ProgressiveImage from './ProgressiveImage'
 import ScrollRow from './ScrollRow'
 import VideoPlayer from './VideoPlayer'
@@ -90,6 +91,18 @@ describe('navigation and metadata', () => {
     expect(screen.getByRole('button', { name: 'Open menu' })).toHaveFocus()
     unmount()
     expect(document.body.style.overflow).toBe('')
+  })
+
+  it('closes the menu when the page becomes wide enough for the desktop links', () => {
+    const screenWidth = resizableScreen('(min-width: 1080px)')
+    routed(<Navbar />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+    expect(document.body.style.overflow).toBe('hidden')
+    act(() => screenWidth.setWide(true))
+    expect(document.body.style.overflow).toBe('')
+    expect(document.getElementById('site-menu')).toHaveAttribute('inert')
+    act(() => screenWidth.setWide(false))
+    expect(document.getElementById('site-menu')).toHaveAttribute('inert')
   })
 
   it('restores existing page styles and scroll position after closing or unmounting the menu', () => {
@@ -508,6 +521,30 @@ describe('VideoPlayer', () => {
     now.mockReturnValue((start + 2000) * 1000)
     fireEvent.error(video)
     await waitFor(() => expect(video.src).toBe('https://x.test/hls.m3u8'))
+    now.mockRestore()
+  })
+
+  it.each([[2, true], [25, true], [60, false]])('counts a refusal %i seconds before this clock reaches the access end: %s', async (early, restarts) => {
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably')
+    const end = 1_800_000_000
+    const now = vi.spyOn(Date, 'now').mockReturnValue((end - early) * 1000)
+    const info = (expiresAt) => ({ url: 'https://x.test/raw.mp4', hlsUrl: 'https://x.test/hls.m3u8', mediaExpiresAt: expiresAt })
+    const { container, rerender } = render(<VideoPlayer videoInfo={info(end)} />)
+    const video = container.querySelector('video')
+    const fail = async () => {
+      fireEvent.error(video)
+      await waitFor(() => expect(video.src).toBe('https://x.test/raw.mp4'))
+      fireEvent.error(video)
+    }
+    await fail()
+    rerender(<VideoPlayer videoInfo={info(end + 600)} />)
+    expect(video.src).toBe(restarts ? 'https://x.test/hls.m3u8' : 'https://x.test/raw.mp4')
+    if (restarts) {
+      // A video that is really broken is not tried again and again.
+      await fail()
+      rerender(<VideoPlayer videoInfo={info(end + 1200)} />)
+      expect(video.src).toBe('https://x.test/raw.mp4')
+    }
     now.mockRestore()
   })
 

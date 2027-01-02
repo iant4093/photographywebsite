@@ -527,7 +527,16 @@ export function processImagePixels(input, width, height, candidate, { clipping =
             const highlightMask = highlightPeak ** 2
             const shadowLift = settings.shadows * shadowMask * 1.25 + settings.blacks * (1 - normalizedLuma) * 0.65
             const highlightLift = settings.highlights * highlightMask * 1.25 + settings.whites * normalizedLuma * 0.65
-            const tonalLift = shadowLift + highlightLift - (normalizedLuma - highlightPeak) * 255
+            let tonalLift = shadowLift + highlightLift - (normalizedLuma - highlightPeak) * 255
+            // Whites, shadows and blacks can keep pulling a tone that exposure
+            // pushed past white. It must not end below the whole curve's peak.
+            const pull = settings.highlights + Math.min(0, settings.shadows)
+            if (normalizedLuma > 1 && pull < 0) {
+                const ends = Math.min(0, (settings.whites - settings.blacks) * 0.65)
+                const held = Math.min(normalizedLuma, Math.max(1, (255 + ends - 2.5 * Math.min(0, settings.shadows)) / (-2.5 * pull)))
+                tonalLift = Math.max(tonalLift, settings.shadows * (1 - held) ** 2 * 1.25 + settings.blacks * (1 - held) * 0.65
+                    + settings.highlights * held ** 2 * 1.25 + settings.whites * held * 0.65 - (normalizedLuma - held) * 255)
+            }
             red += tonalLift
             green += tonalLift
             blue += tonalLift

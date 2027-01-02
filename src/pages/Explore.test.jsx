@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router'
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const exploreApi = vi.hoisted(() => ({
@@ -206,6 +206,48 @@ describe('Explore', () => {
       { mode: 'time', value: 'evening', limit: 24, seed: '0123456789abcdef' },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     ))
+  })
+
+  // App passes its location to <Routes>, which then reports every move as a
+  // return to an entry without saved photos.
+  function AsInApp() {
+    const location = useLocation()
+    return <>
+      <Routes location={location}><Route path="/explore/*" element={<Explore />} /></Routes>
+      <Link to="/explore/time-of-day">Menu link</Link>
+      <Link to="/explore/time-of-day?period=dawn#main-content">Skip link</Link>
+      <LocationProbe />
+    </>
+  }
+
+  it.each([
+    ['/explore/time-of-day', '?period=dawn'],
+    ['/explore/seasons', '?season=winter'],
+    ['/explore/time-of-day?period=unknown', '?period=dawn'],
+  ])('opens usable photographs at %s, where the address is filled in afterwards', async (path, search) => {
+    render(<MemoryRouter initialEntries={[path]}><AsInApp /></MemoryRouter>)
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(search))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Reshuffle/ })).toBeEnabled())
+    expect(screen.queryByText('Updating photographs…')).toBeNull()
+    expect(exploreApi.fetchExplorePhotos).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Blue Mountain/ }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('asks once for photographs that did not come with the choices', async () => {
+    exploreApi.fetchExploreTimes.mockResolvedValue({ items: [{ id: 'dawn', photos: 2 }], initialPage: null })
+    render(<MemoryRouter initialEntries={['/explore/time-of-day']}><AsInApp /></MemoryRouter>)
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Reshuffle/ })).toBeEnabled())
+    expect(exploreApi.fetchExplorePhotos).toHaveBeenCalledOnce()
+  })
+
+  it.each(['Menu link', 'Skip link'])('keeps the photographs usable after the %s on the same page', async (name) => {
+    render(<MemoryRouter initialEntries={['/explore/time-of-day?period=dawn']}><AsInApp /></MemoryRouter>)
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Reshuffle/ })).toBeEnabled())
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name })) })
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?period=dawn'))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Reshuffle/ })).toBeEnabled())
+    expect(screen.getByText('Blue Mountain')).toBeInTheDocument()
   })
 
   it('keeps time results in place while a new period loads', async () => {
