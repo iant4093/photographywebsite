@@ -2911,6 +2911,50 @@ class WorkflowPolicyTests(unittest.TestCase):
             r"(?s)Validate and build SAM from scratch.*?AWS_EC2_METADATA_DISABLED: 'true'.*?AWS_DEFAULT_REGION: us-west-2.*?validate_infrastructure\.sh --build",
         )
 
+    def test_backend_plan_names_the_selected_release_not_the_workflow_commit(self):
+        # Workflows cannot override GITHUB_SHA, so a redeploy of an earlier
+        # release must name it under another variable.
+        for path in (ROOT / ".github/workflows").glob("*.yml"):
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"(?m)^\s+GITHUB_SHA:", path.name)
+        manual = (ROOT / ".github/workflows/manual-release.yml").read_text(encoding="utf-8")
+        self.assertRegex(
+            manual,
+            r"RELEASE_SHA: \$\{\{ inputs\.source_sha \}\}\n\s+run: \./ops/ci/backend_plan\.sh",
+        )
+        current, earlier = "a" * 40, "b" * 40
+        for environment, expected in (
+            ({"GITHUB_SHA": current}, current),
+            ({"GITHUB_SHA": current, "RELEASE_SHA": earlier}, earlier),
+            ({"GITHUB_SHA": current, "RELEASE_SHA": "main"}, None),
+        ):
+            with self.subTest(environment=environment), tempfile.TemporaryDirectory() as directory:
+                workspace = Path(directory)
+                # The plan's first look at the stack is enough to see which
+                # release it names; the stand-in guard records it and stops.
+                for name, body in {
+                    "aws": 'case "$*" in *get-bucket-versioning*) echo Enabled ;; *) echo "{}" ;; esac',
+                    "python3": f'case "$*" in *previous-parameters*) echo "$*" > {workspace}/call; exit 9 ;; esac',
+                }.items():
+                    tool = workspace / name
+                    tool.write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+                    tool.chmod(0o755)
+                result = subprocess.run(
+                    ["bash", "ops/ci/backend_plan.sh"], cwd=ROOT, capture_output=True, text=True, timeout=30,
+                    env={
+                        "PATH": f"{workspace}:/usr/bin:/bin", "RUNNER_TEMP": directory,
+                        **{name: "test" for name in (
+                            "AWS_REGION", "STACK_NAME", "ARTIFACT_BUCKET", "ARTIFACT_KMS_KEY_ARN",
+                            "CLOUDFORMATION_EXECUTION_ROLE_ARN", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_OUTPUT")},
+                        **environment,
+                    },
+                )
+                if expected is None:
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertFalse((workspace / "call").exists())
+                else:
+                    self.assertEqual(result.returncode, 9, result.stderr)
+                    self.assertIn(f"--release-sha {expected} ", (workspace / "call").read_text(encoding="utf-8"))
+
     def test_release_artifacts_preserve_manifested_hidden_public_files(self):
         quality = (ROOT / ".github/workflows/_quality.yml").read_text(
             encoding="utf-8"
