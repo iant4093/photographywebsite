@@ -305,7 +305,8 @@ function drawMarkers(canvas, view, dpr, player, visitors, solid, sides) {
 // player's camera and the visitor bodies in this space and redraws the
 // marker layer; the plan layer is redrawn only when the space, the panel
 // size or (for a following window) the window changes.
-export default function MuseumMap({ world, three, touchMode = false, onClose }) {
+// `ahead`: painted once, too faint to be seen, before anybody asks for it (MuseumPromptsAhead).
+export default function MuseumMap({ world, three, touchMode = false, ahead = false, onClose }) {
     const space = useMemo(() => museumMapSpace(world), [world])
     const dialog = useRef(null)
     const frame = useRef(null)
@@ -316,6 +317,7 @@ export default function MuseumMap({ world, three, touchMode = false, onClose }) 
     const [key, setKey] = useState(null)
 
     useEffect(() => {
+        if (ahead) return undefined
         const element = dialog.current
         const previous = document.activeElement
         element?.focus({ preventScroll: true })
@@ -323,7 +325,7 @@ export default function MuseumMap({ world, three, touchMode = false, onClose }) 
             if (!previous?.isConnected) return
             if (element?.contains(document.activeElement) || document.activeElement === document.body) previous.focus?.({ preventScroll: true })
         }
-    }, [])
+    }, [ahead])
 
     useEffect(() => {
         if (!space) return undefined
@@ -401,7 +403,7 @@ export default function MuseumMap({ world, three, touchMode = false, onClose }) 
     // With the pointer locked the browser spends Esc on the lock (which pauses).
     const pointerLocked = Boolean(document.pointerLockElement)
     return (
-        <div ref={dialog} className={`museum-map${touchMode ? ' museum-map--touch' : ''}`} role="dialog" aria-modal="false"
+        <div ref={dialog} className={`museum-map${touchMode ? ' museum-map--touch' : ''}${ahead ? ' museum-map--ahead' : ''}`} aria-hidden={ahead || undefined} inert={ahead} role="dialog" aria-modal="false"
             aria-labelledby="museum-map-title" aria-describedby="museum-map-summary" tabIndex={-1}>
             <header className="museum-map-header">
                 <div>

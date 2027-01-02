@@ -7200,7 +7200,10 @@ export default function ImmersiveGalleryDesktop() {
             {localMultiplayer && locked && emoteStatus && <div className="museum-emote-status" role="status">{emoteStatus}</div>}
             {/* (Under the start panel nobody could see it; what tests the gallery takes it for the walk's beginning.) */}
             {sceneReady && !portalBusy && (locked || visualPreview || developmentTour || developmentJump) && <div className="museum-crosshair" aria-hidden="true" />}
-            {hallReady && <MuseumPromptsAhead />}
+            {/* (The map as well, unless they have set off already.) */}
+            {hallReady && <MuseumPromptsAhead>
+                {!locked && <Suspense fallback={null}><MuseumMap ahead world={layout} three={mapThree} touchMode={touchMode} /></Suspense>}
+            </MuseumPromptsAhead>}
             {cameraFlash > 0 && <div key={cameraFlash} className={`museum-camera-flash${motionSuppressed ? ' museum-camera-flash--soft' : ''}`} aria-hidden="true" />}
             {sceneReady && locked && !portalBusy && (wheelchairStatus.riding || wheelchairStatus.nearby || wheelchairStatus.bench) && (
                 <div className="museum-wheelchair-hud" role="status">
