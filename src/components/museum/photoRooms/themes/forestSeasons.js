@@ -15,9 +15,8 @@ export const seasonKey = () => SEASON.season
 // A painted cut-out in greys (its shading kept, its colour gone), for instance
 // colours to dye. `keep`: the strip at the foot (the bark) that stays as painted.
 export function paleTexture(key, source, { keep = 0, lift = 1 } = {}) {
-    const original = source.userData.canvas
-    return paintedTexture(`${key}-pale`, original.width, (context, size) => {
-        context.drawImage(original, 0, 0)
+    return paintedTexture(`${key}-pale`, source.userData.size, (context, size) => {
+        context.drawImage(source.userData.canvas, 0, 0)
         const rows = Math.round(size * (1 - keep))
         const picture = context.getImageData(0, 0, size, rows)
         const { data } = picture
@@ -33,8 +32,8 @@ export function paleTexture(key, source, { keep = 0, lift = 1 } = {}) {
 
 // A cut-out picture of leaves with snow lying along the upper edge of each, `deep` pixels of it.
 export function ladenTexture(key, source, deep = 6) {
-    const original = source.userData.canvas
-    return paintedTexture(`${key}-laden`, original.width, (context, size) => {
+    return paintedTexture(`${key}-laden`, source.userData.size, (context, size) => {
+        const original = source.userData.canvas
         context.drawImage(original, 0, 0)
         const rim = document.createElement('canvas')
         rim.width = rim.height = size

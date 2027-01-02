@@ -2,10 +2,10 @@ import { useMemo } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { assemble, cylinder, fitText, rope, rounded, tube, unitCylinder, UP, useDisposable } from './auroraStarshipParts'
+import { assemble, assembleInParts, cylinder, fitText, rope, rounded, tube, unitCylinder, UP, useDisposable } from './auroraStarshipParts'
 import { paintedTexture, reliefMaps, seeded, speckle, surfaceDetail } from '../kit'
 import { driftGeometry, glowingCanvas } from './auroraScenery'
-import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { piece, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { Instances } from './Placed'
 import { pictureMaterial } from './filmLooks'
 import { GlowSprites } from './DriveInRooftopMerged'
@@ -281,9 +281,11 @@ function lanternParts(scale = 1) {
     return { metal, globe }
 }
 
-function tentParts() {
+function* tentParts() {
     const shell = tentShell()
+    yield
     const snow = tentSnow()
+    yield
     const wood = '#5b4330'
     const random = seeded(17)
     const stakes = []
@@ -297,7 +299,7 @@ function tentParts() {
     for (const side of [-1, 1]) for (const along of RAFTERS) guy([side * 1.52, TENT.eave, along], [side * 2.45, 0, along * 1.08])
     for (const end of [-1, 1]) guy([0, TENT.ridge + 0.03, end * 1.78], [0, 0, end * 2.85])
     // Ridge pole ends, the door's uprights, and the stove inside.
-    const timber = assemble([
+    const timber = yield* assembleInParts([
         [cylinder(0.035, 0.035, 3.56, 8).rotateX(Math.PI / 2), { p: [0, TENT.ridge - 0.04, 0], c: wood }],
         [cylinder(0.03, 0.032, TENT.ridge - 0.06, 8), { p: [0, (TENT.ridge - 0.06) / 2, TENT.length / 2 - 0.1], c: wood }],
         // Plank floor inside.
@@ -309,6 +311,7 @@ function tentParts() {
         ...stakes,
         ...ropes,
     ])
+    yield
     const stove = assemble([
         [rounded(0.55, 0.36, 0.4, 0.02, 1), { p: [0.75, 0.38, -0.8], c: '#232527' }],
         ...[[-0.22, -0.15], [0.22, -0.15], [-0.22, 0.15], [0.22, 0.15]].map(([dx, dz]) => [unitCylinder(0.018, 6), { from: [0.75 + dx, 0, -0.8 + dz], to: [0.75 + dx, 0.21, -0.8 + dz], c: '#232527' }]),
@@ -318,6 +321,7 @@ function tentParts() {
         ...[0, 2.1, 4.2].map(a => [unitCylinder(0.006, 4), { from: [0.75 + Math.cos(a) * 0.06, 2.84, -0.8 + Math.sin(a) * 0.06], to: [0.75 + Math.cos(a) * 0.1, 2.93, -0.8 + Math.sin(a) * 0.1], c: '#2e3134' }]),
         [cylinder(0.01, 0.16, 0.08, 16), { p: [0.75, 2.97, -0.8], c: '#2e3134' }],
     ])
+    yield
     const firebox = new THREE.PlaneGeometry(0.22, 0.12).translate(0.75, 0.38, -0.595)
     // Door flaps tied back: canvas from the slit's edge pulled to each side.
     const flap = side => {
@@ -344,6 +348,7 @@ function tentParts() {
         return geometry
     }
     const flaps = mergeGeometries([flap(1), flap(-1)], false)
+    yield
     const ties = assemble([
         ...[-1, 1].map(side => [new THREE.TorusGeometry(0.05, 0.009, 5, 14), { p: [side * 0.83, 0.8, TENT.length / 2 + 0.1], r: [Math.PI / 2, 0, 0], s: [1, 0.7, 1], c: '#7a6a52' }]),
         // The back window: bound edges, its storm flap rolled up and tied.
@@ -353,11 +358,13 @@ function tentParts() {
         ...[-0.2, 0.2].map(x => [rounded(0.025, 0.12, 0.09, 0.006, 1), { p: [x, 1.68, -1.6], c: '#5e4a32' }]),
     ])
     // A snow skirt banked along the foot of the walls (not across the door).
+    yield
     const skirt = assemble([
         ...[-1, 1].map(side => [new THREE.CapsuleGeometry(0.14, 3.0, 4, 8).rotateX(Math.PI / 2), { p: [side * 1.56, 0, 0], s: [1, 0.55, 1], c: '#ffffff' }]),
         [new THREE.CapsuleGeometry(0.14, 2.8, 4, 8).rotateZ(Math.PI / 2), { p: [0, 0, -1.66], s: [1, 0.55, 1], c: '#ffffff' }],
         ...[-1, 1].map(side => [new THREE.CapsuleGeometry(0.14, 0.75, 4, 8).rotateZ(Math.PI / 2), { p: [side * 1.08, 0, 1.66], s: [1, 0.55, 1], c: '#ffffff' }]),
     ])
+    yield
     const lantern = lanternParts(0.9)
     return { shell, snow, timber, stove, firebox, flaps, ties, skirt, lantern }
 }
@@ -957,5 +964,5 @@ export function CampDressing({ sign, lantern, tripod, skis, hole, bark, snowProp
     </group>
 }
 
-prebuildWhenIdle([tentCanvasTexture, () => prebuilt('tundra-tent-parts', tentParts), () => prebuilt('tundra-sled-parts', sledParts), () => prebuilt('tundra-fireside-parts', fireSideParts),
+prebuildWhenIdle([tentCanvasTexture, piece('tundra-tent-parts', tentParts), () => prebuilt('tundra-sled-parts', sledParts), () => prebuilt('tundra-fireside-parts', fireSideParts),
     () => prebuilt('tundra-woodpile-parts', woodpileParts), () => prebuilt('tundra-camp-dressing-parts', campDressingParts)])

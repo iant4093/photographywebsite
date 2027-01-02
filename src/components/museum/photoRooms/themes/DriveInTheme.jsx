@@ -721,10 +721,11 @@ function LampPosts({ lamps }) {
         return { position: [x + Math.cos(angle) * lx - Math.sin(angle) * lz, ly, z - Math.sin(angle) * lx - Math.cos(angle) * lz], rotation: [0, angle, 0] }
     })), [parts, lamps])
     const glows = useMemo(() => lamps.map(([x, z, angle]) => ({ position: [x + Math.cos(angle) * 1.2, 5.75, z - Math.sin(angle) * 1.2], color: '#ffcf94', size: 3.4, opacity: 0.75 })), [lamps])
+    const halos = useMemo(() => lamps.map(([x, z, angle]) => ({ position: [x + Math.cos(angle) * 1.2, 5.8, z - Math.sin(angle) * 1.2], color: '#fff2d8' })), [lamps])
     return <group>
         {parts.map(({ geometry, material }, index) => <Instances key={index} geometry={geometry} material={material} items={items[index]} />)}
         <GlowSprites items={glows} />
-        <GlowPoints items={lamps.map(([x, z, angle]) => ({ position: [x + Math.cos(angle) * 1.2, 5.8, z - Math.sin(angle) * 1.2], color: '#fff2d8' }))} size={1.1} />
+        <GlowPoints items={halos} size={1.1} />
     </group>
 }
 
@@ -1156,7 +1157,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
 const DRIVE_IN = museumPhotoTheme('drive-in')
 const parkedCars = obstacles => obstacles.filter(obstacle => obstacle.car)
 const lotCars = cars => cars.map(car => ({ x: car.position[0], z: car.position[2], rotationY: car.rotationY }))
-prebuildWhenIdle([treeShapes, () => boughTexture(SEASON.snow), hillWoods, screenPanelTexture, lotTexture, grassTexture, stuccoTexture, woodTexture,
+prebuildWhenIdle([nightEnvironment, treeShapes, () => boughTexture(SEASON.snow), hillWoods, screenPanelTexture, lotTexture, grassTexture, stuccoTexture, woodTexture,
     () => lotDetailTexture(lotCars(parkedCars(DRIVE_IN.obstacles)), PUDDLES)])
 prebuildDriveInWinter(PUDDLES)
 prebuildSeason('drive-in', () => driveInSeason(likelyRoomQuality()))

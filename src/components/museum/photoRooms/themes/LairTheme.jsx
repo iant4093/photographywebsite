@@ -24,7 +24,7 @@ import { photoLight } from './roomPhotoLight'
 import { PhotoLight } from './PhotoLight'
 import { prefersReducedMotion, useSeason } from './roomAmbience'
 import { museumSeason } from '../../../../utils/museumDaylight'
-import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
+import { piece, prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { Extinguishers, FloorCables, RailPlates } from './LairDressing'
 import { CONSOLE_TILE, consoleTexture, MONITOR } from './LairScreens'
 import { StaticBatch } from './LairReefBatch'
@@ -788,14 +788,25 @@ const LAVA_CALM = new THREE.Color('#ffffff')
 const LAVA_ALERT = new THREE.Color(1.5, 0.2, 0.1)
 
 // The cave's rock shell (a few hundred thousand noise samples: built ahead in idle time).
-const caveGeometries = () => ({
-    right: rockSurface(28, 11, 3),
-    leftNear: rockSurface(10, 11, 5),
-    leftFar: rockSurface(13.2, 11, 7),
-    overSilo: rockSurface(5, 3.2, 11, 0.5),
-    end: clearOfDoor(rockSurface(26, 11, 9)),
-    ceiling: openVent(rockSurface(26, 30, 17, 1.2, 3)),
-    vent: ventGeometry(roofHeight()),
+const CAVE = {
+    right: () => rockSurface(28, 11, 3),
+    leftNear: () => rockSurface(10, 11, 5),
+    leftFar: () => rockSurface(13.2, 11, 7),
+    overSilo: () => rockSurface(5, 3.2, 11, 0.5),
+    end: () => rockSurface(26, 11, 9),
+    ceiling: () => rockSurface(26, 30, 17, 1.2, 3),
+}
+const caveGeometries = piece('lair-cave', function* () {
+    const made = {}
+    for (const [name, build] of Object.entries(CAVE)) {
+        made[name] = yield* build()
+        yield
+    }
+    clearOfDoor(made.end)
+    yield
+    made.ceiling = openVent(made.ceiling)
+    yield
+    return { ...made, vent: ventGeometry(roofHeight()) }
 })
 
 // Rock lit by the lava: `glsl` adds to the emissive light, given the
@@ -899,7 +910,7 @@ function Cave({ theme, alarm, ambience }) {
         hotRock.userData.heat.value = (0.85 + 0.15 * Math.sin(t * 1.3)) * (1 + 1.6 * ambience.surge + level)
         ceiling.userData.heat.value = dripstone.userData.heat.value = 1.6 * (0.9 + 0.1 * Math.sin(t * 0.9)) * (1 + 1.2 * ambience.surge + 0.6 * level)
     })
-    const geometries = useMemo(() => prebuilt('lair-cave', caveGeometries), [])
+    const geometries = useMemo(() => caveGeometries(), [])
     // Stalactites along the edges of the ceiling, kept clear of the view to
     // the screen, the trusses, catwalks and cable runs, each rooted in the
     // ceiling's own surface (its broad drape buried in the rock).
@@ -1981,6 +1992,6 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
 }
 
 // (The big painted sheets too: they are drawn on the main thread.)
-prebuildWhenIdle([rockTexture, deckTexture, deckMarksTexture, hazardTexture, panelTexture, concreteTexture, blastDoorTexture, rocketTexture, leatherTexture, drabTexture, torpedoTexture, () => prebuilt('lair-cave', caveGeometries), () => prebuilt('lair-lava:true', () => lavaGeometry(true))])
+prebuildWhenIdle([rockTexture, deckTexture, deckMarksTexture, hazardTexture, panelTexture, concreteTexture, blastDoorTexture, rocketTexture, leatherTexture, drabTexture, torpedoTexture, caveGeometries, () => prebuilt('lair-lava:true', () => lavaGeometry(true))])
 // What comes apart from it comes with it (museumPhotoThemeLoader).
 LairTheme.ahead = () => (museumSeason().festive ? LairFestive.ahead() : null)

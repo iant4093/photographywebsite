@@ -19,7 +19,7 @@ import { bothSides, clearOfFog, glassy, RoomPaint } from './roomPaint'
 import { Hologram, Pieces, Specks } from './RoomPieces'
 import { prefersReducedMotion, useHappenings, useSeason } from './roomLife'
 import { museumSeason } from '../../../../utils/museumDaylight'
-import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { allOf, piece, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { createPair, PairPlaces } from './PairPlaces'
 import { PhotoLight } from './PhotoLight'
 import { StarshipMoments } from './StarshipMoments'
@@ -58,13 +58,16 @@ const UP = new THREE.Vector3(0, 1, 0)
 
 // One geometry from many placed parts: { geometry, position, rotation, scale }
 // or { geometry, from, to } for a beam stretched between two points.
-function merge(parts) {
+const merge = parts => allOf(mergeInParts(parts))
+function* mergeInParts(parts) {
     const matrix = new THREE.Matrix4()
     const quaternion = new THREE.Quaternion()
     const euler = new THREE.Euler()
     const scale = new THREE.Vector3()
     const position = new THREE.Vector3()
-    return mergeGeometries(parts.map(part => {
+    const made = []
+    for (const part of parts) {
+        if (made.length % 40 === 39) yield
         if (part.from) {
             const a = new THREE.Vector3(...part.from)
             const b = new THREE.Vector3(...part.to)
@@ -79,8 +82,9 @@ function merge(parts) {
             scale.set(...(Array.isArray(s) ? s : [s, s, s]))
             position.set(...(part.position ?? [0, 0, 0]))
         }
-        return part.geometry.clone().applyMatrix4(matrix.compose(position, quaternion, scale))
-    }))
+        made.push(part.geometry.clone().applyMatrix4(matrix.compose(position, quaternion, scale)))
+    }
+    return mergeGeometries(made)
 }
 
 // A flat quad through four corners, its UVs in metres / `tile`.
@@ -628,7 +632,7 @@ function materials() {
 
 // Ribs: I-beams following the cross-section, and one across the ceiling;
 // with the machinery on the solid wall bays, one geometry, built ahead in idle time.
-function shipStructure() {
+const shipStructure = piece('ship-structure', function* () {
     const segments = []
     const profile = side => [[side * LOWER[0], 0], [side * LOWER[0], LOWER[1]], [side * WINDOW_TOP[0], WINDOW_TOP[1]], [side * COVE_TOP[0], COVE_TOP[1]]]
     // Pulled in a little so they stand proud of the plating.
@@ -642,11 +646,16 @@ function shipStructure() {
     }
     const bays = [-1, 1].flatMap(side => [-2.3, -10.1].map(z => [side, z]))
     // The trays hang between the light panels and the middle strip.
-    const trays = cableTrayGeometry([-1.35, 1.35], COVE_TOP[1] - 0.42, BACK - 0.35, FRONT + 0.45, RIBS, COVE_TOP[1] - 0.3)
-    return mergeGeometries([ribGeometry(segments), greebleGeometry(bays, LOWER, WINDOW_TOP), trays, bulkheadGeometry(BACK - 0.01), hullLivery(LOWER, WINDOW_TOP, COVE_TOP, BACK, FRONT)], false)
-}
+    const parts = []
+    for (const build of [() => ribGeometry(segments), () => greebleGeometry(bays, LOWER, WINDOW_TOP), () => cableTrayGeometry([-1.35, 1.35], COVE_TOP[1] - 0.42, BACK - 0.35, FRONT + 0.45, RIBS, COVE_TOP[1] - 0.3),
+        () => bulkheadGeometry(BACK - 0.01), () => hullLivery(LOWER, WINDOW_TOP, COVE_TOP, BACK, FRONT)]) {
+        parts.push(yield* build())
+        yield
+    }
+    return mergeGeometries(parts, false)
+})
 
-function conduitGeometry() {
+function* conduitGeometry() {
     const parts = []
     for (const side of [-1, 1]) {
         for (const [x, y, r] of [[7.55, 0.28, 0.07], [7.55, 0.5, 0.05], [7.5, 0.95, 0.04], [6.2, 5.55, 0.08], [5.95, 5.85, 0.06]]) {
@@ -664,7 +673,7 @@ function conduitGeometry() {
     // The great window's header and mullions.
     parts.push({ geometry: new THREE.BoxGeometry(COVE_TOP[0] * 2, 0.5, 0.5), position: [0, COVE_TOP[1] - 0.25, FRONT] })
     for (const x of [-4.6, -1.75, 1.75, 4.6]) parts.push({ geometry: new THREE.BoxGeometry(0.2, COVE_TOP[1] - 0.9, 0.36), position: [x, (0.9 + COVE_TOP[1]) / 2, FRONT] })
-    return merge(parts)
+    return yield* mergeInParts(parts)
 }
 
 function lightStripGeometry() {
@@ -698,7 +707,7 @@ function Hull({ theme }) {
             }
         }
         const ceilingGeometry = quad([-COVE_TOP[0], COVE_TOP[1], BACK], [COVE_TOP[0], COVE_TOP[1], BACK], [COVE_TOP[0], COVE_TOP[1], FRONT], [-COVE_TOP[0], COVE_TOP[1], FRONT])
-        const structure = prebuilt('ship-structure', shipStructure)
+        const structure = shipStructure()
         // The bulkhead behind the entrance: the cross-section, filled.
         const shape = new THREE.Shape()
         const outline = [[-LOWER[0], 0], [LOWER[0], 0], [LOWER[0], LOWER[1]], WINDOW_TOP, COVE_TOP, [-COVE_TOP[0], COVE_TOP[1]], [-WINDOW_TOP[0], WINDOW_TOP[1]], [-LOWER[0], LOWER[1]]]
@@ -780,7 +789,7 @@ function deskSurface({ side, z }) {
     for (let index = 0; index < uv.count; index += 1) uv.setXY(index, uv.getX(index) * 3.86 / 1.08 + half, uv.getY(index) * 0.5 + half)
     return plane
 }
-function stationParts() {
+function* stationParts() {
     const placements = STATION_PLACEMENTS
     const local = (placement, position, rotation = [0, 0, 0], scale = 1) => {
         const group = new THREE.Object3D()
@@ -808,7 +817,8 @@ function stationParts() {
     // two screens in bezels on the leaning housing, and a holo display
     // standing on the emitter bar along its top.
     const body = consoleBody()
-    const fitting = consoleFittings()
+    const fitting = yield* consoleFittings()
+    yield
     const [screenZ, screenY] = onFace(0.5, 0.024)
     for (const placement of placements) {
         bases.push({ geometry: body, ...local(placement, [0, 0, 0]) })
@@ -1568,10 +1578,10 @@ const keypadTexture = () => paintedTexture('ship-keypad', 256, context => {
 
 // The lockers' painted canvases are drawn in idle time ahead of a visit.
 // So are the heavier props' shapes (kept for later visits, not disposed).
-prebuildWhenIdle([hullTexture, grimeTexture, () => prebuilt('ship-asteroid:0', () => asteroidGeometry(13, 6)), () => prebuilt('ship-asteroid:1', () => asteroidGeometry(21, 3)), () => prebuilt('ship-conduits', conduitGeometry), () => prebuilt('ship-light-strips', lightStripGeometry), deckTexture, keysTexture, crateTexture, crateLabelTexture, () => prebuilt('ship-stations', stationParts), () => prebuilt('ship-crate', crateGeometry),
-    () => prebuilt('ship-crate-labels', crateLabels), () => prebuilt('ship-locker', lockerGeometry), () => prebuilt('ship-cabinet', extinguisherCabinet),
-    () => prebuilt('ship-tool-chest', toolChestGeometry), lockerPaintTexture, lockerLabelTexture, helmetPaintTexture, () => prebuilt('ship-structure', shipStructure), () => prebuilt('ship-table-fittings', holotableFittings), () => prebuilt('ship-station', stationGeometry), () => prebuilt('ship-nacelles', nacelleGeometry), () => prebuilt('ship-core', () => coreGeometry(BACK - 0.01)), () => prebuilt('ship-chair', chairGeometries), () => prebuilt('ship-chair-far', () => chairGeometries(true)),
-    () => prebuilt('ship-bench', benchGeometry), () => prebuilt('ship-deck-paint', deckPaint), () => prebuilt('ship-planter', planterGeometry), () => prebuilt('ship-helmet', helmetGeometry)])
+prebuildWhenIdle([hullTexture, grimeTexture, () => prebuilt('ship-asteroid:0', () => asteroidGeometry(13, 6)), () => prebuilt('ship-asteroid:1', () => asteroidGeometry(21, 3)), piece('ship-conduits', conduitGeometry), () => prebuilt('ship-light-strips', lightStripGeometry), deckTexture, keysTexture, crateTexture, crateLabelTexture, piece('ship-stations', stationParts), piece('ship-crate', crateGeometry),
+    () => prebuilt('ship-crate-labels', crateLabels), piece('ship-locker', lockerGeometry), () => prebuilt('ship-cabinet', extinguisherCabinet),
+    piece('ship-tool-chest', toolChestGeometry), lockerPaintTexture, lockerLabelTexture, helmetPaintTexture, shipStructure, piece('ship-table-fittings', holotableFittings), piece('ship-station', stationGeometry), piece('ship-nacelles', nacelleGeometry), () => prebuilt('ship-core', () => coreGeometry(BACK - 0.01)), piece('ship-chair', chairGeometries), piece('ship-chair-far', () => chairGeometries(true)),
+    piece('ship-bench', benchGeometry), () => prebuilt('ship-deck-paint', deckPaint), piece('ship-planter', planterGeometry), () => prebuilt('ship-helmet', helmetGeometry)])
 
 const PANEL_LIGHT = new THREE.Color('#dcecff')
 const CYAN_LIGHT = new THREE.Color('#57dcff')

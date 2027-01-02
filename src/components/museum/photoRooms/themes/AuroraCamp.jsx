@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { assemble, C, cylinder, rounded, unitCylinder, useDisposable } from './auroraStarshipParts'
-import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { piece, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { surfaceDetail } from '../kit'
 
 // The Aurora Tundra's lived-in odds and ends: a drying rack by the tent with
@@ -49,7 +49,7 @@ function drape(x0, x1, y, drop, colour, folds = 22) {
 
 const place = (geometry, [x, z, yaw], y = 0) => geometry.rotateY(yaw).translate(x, y, z)
 
-function clothGeometry() {
+function* clothGeometry() {
     const [red, black, cream] = [C('#8e1f1c'), C('#1e1a1a'), C('#e6dcc6')]
     // A red-and-black plaid wool blanket, a striped scarf.
     const plaid = (u, v) => {
@@ -58,6 +58,7 @@ function clothGeometry() {
         return (a && b ? black : a || b ? red.clone().lerp(black, 0.45) : red).clone()
     }
     const blanket = drape(-0.78, -0.12, 1.3, [0.62, 0.5], plaid)
+    yield
     const scarf = drape(-0.02, 0.17, 1.3, [0.58, 0.66], (u, v) => {
         const stripe = Math.floor((Math.abs(v) + 0.02) * 14) % 3
         return [C('#2c6e73'), cream, C('#c9a03a')][stripe].clone().multiplyScalar(Math.abs(v) > 0.6 ? 0.7 : 1)
@@ -74,6 +75,7 @@ function clothGeometry() {
         pegged.push([rounded(0.085, 0.07, 0.17, 0.03, 2), { p: [x - tilt * 0.12, 0.99, 0.055], c: '#8d8a84' }])
         pegged.push([rounded(0.088, 0.025, 0.052, 0.01, 1), { p: [x, 1.2, 0], r: [0, 0, tilt], c: '#a0302a' }])
     }
+    yield
     const rack = mergeGeometries([blanket, scarf, assemble(pegged)].map(g => (g.index ? g.toNonIndexed() : g)), false)
     // Felt-lined winter boots: rubber feet, leather shafts, a fleece cuff.
     const boot = (dx, yaw) => [
@@ -82,8 +84,10 @@ function clothGeometry() {
         [cylinder(0.062, 0.068, 0.22, 14), { p: [dx - Math.sin(yaw) * 0.07, 0.19, -0.07 * Math.cos(yaw)], c: '#5a3f2a' }],
         [new THREE.TorusGeometry(0.06, 0.02, 6, 14).rotateX(Math.PI / 2), { p: [dx - Math.sin(yaw) * 0.07, 0.3, -0.07 * Math.cos(yaw)], c: '#e2d6bf' }],
     ]
+    yield
     const boots = assemble([...boot(-0.09, 0.08), ...boot(0.1, -0.15)])
     // A trekking pack: body, lid, front pocket, rolled mat, straps and buckles.
+    yield
     const pack = assemble([
         [rounded(0.36, 0.5, 0.22, 0.06, 3), { p: [0, 0.26, 0], c: '#2f4a33' }],
         [rounded(0.37, 0.1, 0.24, 0.04, 2), { p: [0, 0.52, 0.01], r: [0.08, 0, 0], c: '#263c2a' }],
@@ -158,7 +162,7 @@ function hardGeometry() {
 }
 
 // Built ahead in idle time and kept for later visits.
-prebuildWhenIdle([() => prebuilt('tundra-camp-cloth', clothGeometry), () => prebuilt('tundra-camp-hard', hardGeometry)])
+prebuildWhenIdle([piece('tundra-camp-cloth', clothGeometry), () => prebuilt('tundra-camp-hard', hardGeometry)])
 
 export default function CampClutter() {
     const [cloth, hard] = [prebuilt('tundra-camp-cloth', clothGeometry), prebuilt('tundra-camp-hard', hardGeometry)]

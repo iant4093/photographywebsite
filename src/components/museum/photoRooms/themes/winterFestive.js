@@ -168,3 +168,12 @@ export function present({ size: [w, h, d], paper = '#b8202c', ribbon = '#f0d9a0'
 
 // Wreaths and presents come out at the end of the year; the snowmen stay till the thaw.
 export const atYearsEnd = (build, place) => SEASON.festive ? build(place) : []
+// One after the other, for what is built in parts (roomPrebuild).
+export function* oneByOne(build, places) {
+    const made = []
+    for (const place of places) {
+        made.push(...build(place))
+        yield
+    }
+    return made
+}

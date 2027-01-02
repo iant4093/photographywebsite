@@ -5,7 +5,7 @@ import { Glow, reliefMaps, seeded } from '../kit'
 import { GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
 import { CANVAS, CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, bake, boothClutter, menuBoards, standKitchen, tileMaterial } from './DriveInInteriors'
 import { NeonSign } from './DriveInRooftopMotion'
-import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { long, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { prefersReducedMotion } from './roomLife'
 import { detailed } from './roomSurfaces'
 import { DRIVE_IN_MARQUEE, DRIVE_IN_TOWER as TOWER } from '../../../../utils/museumDriveInLot'
@@ -661,4 +661,4 @@ export function StandInterior({ windows }) {
 }
 
 // The kitchen and the camp things, built in idle time ahead of the visit.
-prebuildWhenIdle([() => kitchenParts(STAND_WINDOWS), () => campParts(CHAIRS, COOLERS)])
+prebuildWhenIdle([long(() => kitchenParts(STAND_WINDOWS)), () => campParts(CHAIRS, COOLERS)])

@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components -- A toolkit of scene parts and helpers shared by every theme. */
 /* eslint-disable react-hooks/immutability -- Shader uniforms are animated in place every frame. */
-import { prebuildWhenIdle } from './themes/roomPrebuild'
+import { prebuildWhenIdle, whenStill } from './themes/roomPrebuild'
 import { ROOM_GUST, roomWindUniform } from './themes/roomWind'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
@@ -11,6 +11,7 @@ import { ALBUM_HANG_HEIGHT } from '../../../utils/museumAlbumWing'
 import { onMuseumKitRenderer } from './kitRenderer'
 import { paintingRipple } from '../../../utils/museumPaintingRipple'
 import { fitPlate } from './signFit'
+import { museumStandsStill } from '../../../utils/museumStill'
 
 // ------------------------------------------------------------------ random
 
@@ -49,6 +50,12 @@ const textures = new Map()
 // are taken with createImageBitmap, off the main thread, and the texture
 // shows a flat tone until they arrive (a frame or two, while the visitor is
 // still in the passage). `texture.userData.ready` resolves once they have.
+//
+// Off this thread, but on the one that draws everything, for up to 45 ms: so while
+// somebody walks or flies it is left for when they stand still, or rest before the
+// photograph (whenStill; MuseumPhotoRoom sees to it that none is missing on arrival).
+// Whoever looks at the canvas has it painted there and then. `atOnce`: what the
+// gallery itself wears as well.
 let pending = null
 function pendingImage() {
     if (pending) return pending
@@ -61,28 +68,43 @@ function pendingImage() {
     pending = canvas
     return pending
 }
-export function paintedTexture(key, size, draw, { repeat = [1, 1], color = true, seed = 7 } = {}) {
+export function paintedTexture(key, size, draw, { repeat = [1, 1], color = true, seed = 7, atOnce = false } = {}) {
     const id = `${key}:${size}:${repeat.join('x')}`
     if (textures.has(id)) return textures.get(id)
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = size
     const context = canvas.getContext('2d')
-    draw(context, size, seeded(seed))
     const texture = new THREE.Texture(canvas)
-    texture.userData.canvas = canvas
     const placeholder = typeof createImageBitmap === 'function' ? pendingImage() : null
-    if (placeholder) {
-        texture.image = placeholder
-        texture.userData.ready = createImageBitmap(canvas, { imageOrientation: 'flipY' }).then(bitmap => {
+    if (placeholder) texture.image = placeholder
+    let painted = null
+    texture.userData.ready = new Promise(resolve => { painted = resolve })
+    const paint = () => {
+        if (!painted) return
+        const done = painted
+        painted = null
+        try {
+            draw(context, size, seeded(seed))
+        } catch (error) {
+            done(texture)
+            throw error
+        }
+        texture.needsUpdate = true
+        if (!placeholder) return void done(texture)
+        void createImageBitmap(canvas, { imageOrientation: 'flipY' }).then(bitmap => {
             texture.image = bitmap
             texture.flipY = false
         }, () => {
             texture.image = canvas
         }).then(() => {
             texture.needsUpdate = true
-            return texture
+            done(texture)
         })
     }
+    Object.assign(texture.userData, { paint, size })
+    Object.defineProperty(texture.userData, 'canvas', { get() { paint(); return canvas } })
+    if (atOnce || museumStandsStill()) paint()
+    else whenStill(paint)
     texture.needsUpdate = true
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping
     texture.repeat.set(...repeat)
@@ -168,7 +190,7 @@ export function reliefMaps(texture, { strength = 2.2, roughness = [0.95, 0.6], i
     if (reliefs.has(id)) return reliefs.get(id)
     const renderer = kitRenderer
     if (!renderer) return { roughness: one ? roughness : (roughness[0] + roughness[1]) / 2 }
-    const size = Math.min(512, (texture.userData.canvas ?? texture.image)?.width ?? 512)
+    const size = Math.min(512, texture.userData.size ?? texture.image?.width ?? 512)
     const target = clear => {
         const next = new THREE.WebGLRenderTarget(size, size, {
             wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: true,
@@ -208,6 +230,36 @@ export function reliefMaps(texture, { strength = 2.2, roughness = [0.95, 0.6], i
     const maps = { normalMap: targets[0].texture, roughnessMap: targets.at(-1).texture, roughness: one ? roughness * 2 : 1 }
     reliefs.set(id, maps)
     return maps
+}
+
+// What a room's chrome, glass and puddles mirror, worked out from a painted
+// picture for every gloss there is. three does the same as it meets the first
+// thing that shines, with somebody waiting to step in: a sixth of a second. Done
+// with the picture it is there ahead of the visit (roomPrebuild).
+// (Two shaders of three's own hold the picture up for it: only when nothing moves.
+// Till then it mirrors the dark.)
+const mirrors = new WeakMap()
+// How large such a picture is painted. (One size: one pair of shaders.)
+export const MIRROR_SIZE = [1024, 512]
+export function mirrored(picture) {
+    const renderer = kitRenderer
+    if (!renderer) return picture
+    if (!mirrors.has(renderer)) mirrors.set(renderer, { maker: new THREE.PMREMGenerator(renderer), made: new Map() })
+    const { maker, made } = mirrors.get(renderer)
+    if (!made.has(picture)) {
+        const target = mirrorFor(maker, picture)
+        made.set(picture, target)
+        // (Laid out again: another picture's may have been of another size.)
+        const make = () => { mirrorFor(maker, picture); maker.fromEquirectangular(picture, target) }
+        if (museumStandsStill()) make()
+        else whenStill(make)
+    }
+    return made.get(picture).texture
+}
+// Room for it, as three lays it out itself, which has no other name for that.
+export function mirrorFor(maker, { image }) {
+    maker._setSize(image.width / 4)
+    return maker._allocateTargets()
 }
 
 // Soft strokes for a tiling texture: `draw(layer)` paints sharp onto a layer
@@ -269,15 +321,21 @@ export function glowTexture(softness = 1.6) {
     return texture
 }
 
-// Text or a sign face drawn on a canvas, as an emissive (neon) texture.
+// Text or a sign face drawn on a canvas, as an emissive (neon) texture. (Left for
+// when nothing moves, as above.)
 export function signTexture(key, width, height, draw) {
     const id = `sign:${key}`
     if (textures.has(id)) return textures.get(id)
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
-    draw(canvas.getContext('2d'), width, height)
     const texture = new THREE.CanvasTexture(canvas)
+    const write = () => {
+        draw(canvas.getContext('2d'), width, height)
+        texture.needsUpdate = true
+    }
+    if (museumStandsStill()) write()
+    else whenStill(write)
     texture.colorSpace = THREE.SRGBColorSpace
     texture.anisotropy = 8
     textures.set(id, texture)

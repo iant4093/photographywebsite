@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { allOf } from './roomPrebuild'
 
 // Modelling helpers shared by the Aurora Tundra's and the Observation Deck's
 // props (AuroraProps.jsx, StarshipProps.jsx).
@@ -15,12 +16,23 @@ const scratch = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THRE
 // [geometry, { from, to, c }] for a unit-tall shape stretched between two
 // points. `c` is a colour or (point, normal) => colour in the merged space,
 // or 'own' for a geometry that brings its own vertex colours.
-export function assemble(parts) {
+export const assemble = parts => allOf(assembleInParts(parts))
+// (So many points to a part of the work: see roomPrebuild.)
+const POINTS = 1200
+export function* assembleInParts(parts) {
     const point = new THREE.Vector3()
     const normal = new THREE.Vector3()
     const { m, q, e, s, p } = scratch
-    return mergeGeometries(parts.map(([source, options = {}]) => {
+    const made = []
+    let points = 0
+    for (const [source, options = {}] of parts) {
+        if (points > POINTS) {
+            points = 0
+            yield
+        }
         const geometry = source.index ? source.toNonIndexed() : source.clone()
+        made.push(geometry)
+        points += geometry.getAttribute('position').count
         if (options.from) {
             const a = new THREE.Vector3(...options.from)
             const direction = new THREE.Vector3(...options.to).sub(a)
@@ -39,7 +51,7 @@ export function assemble(parts) {
         const position = geometry.getAttribute('position')
         if (!geometry.getAttribute('uv')) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(position.count * 2), 2))
         const normals = geometry.getAttribute('normal')
-        if (options.c === 'own') return geometry
+        if (options.c === 'own') continue
         const colours = new Float32Array(position.count * 3)
         const fixed = typeof options.c === 'function' ? null : C(options.c ?? '#ffffff')
         for (let index = 0; index < position.count; index += 1) {
@@ -51,8 +63,9 @@ export function assemble(parts) {
         geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3))
         for (const name of Object.keys(geometry.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(name)) geometry.deleteAttribute(name)
         geometry.morphAttributes = {}
-        return geometry
-    }), false)
+    }
+    yield
+    return mergeGeometries(made, false)
 }
 
 // Geometry and materials made in a memo are released with the component.
