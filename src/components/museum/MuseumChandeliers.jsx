@@ -1,11 +1,11 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_SKY_STATE, MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { museumTouch } from '../../utils/museumLayers'
 import { createMuseumChandelierGeometry, createMuseumPlainChandelierGeometry, museumChandelierGlows, museumChandelierSway } from '../../utils/museumChandeliers'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import MuseumGlows from './MuseumGlows'
+import { useWorldFrame } from './useWorldFrame'
 
 // One reusable fixture geometry per surface, four draws for the whole hall, and three for the plain ones further off.
 // These module-owned geometries survive room visibility changes and are never
@@ -41,7 +41,7 @@ export default function MuseumChandeliers({ positions, ceilingY, materials, sigh
     const meshes = useRef({ near: {}, far: {} })
     // How stirred the air is under each one, settling slowly, and which are close enough to be drawn in full.
     const state = useRef({ stirs: [], close: [] })
-    useFrame(({ camera }, delta) => {
+    useWorldFrame(({ camera }, delta) => {
         const { near: here, far: there } = meshes.current
         if (!here.brass) return
         const { stirs, close } = state.current

@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 import { museumTouch } from '../../utils/museumLayers'
@@ -9,6 +8,7 @@ import { mergeMuseumPlacedParts } from './museumHallFinish'
 import { museumWheelchairFlameMaterial, museumWheelchairMaterials } from './museumWheelchairMaterials'
 import { useOneShaderPage, wearOneShader } from './museumOneShader'
 import { createMuseumRiderDrive, museumRiderView } from './museumRiderDrive'
+import { useWorldFrame } from './useWorldFrame'
 import { ARMREST, ARMRESTS, CASTERS, FLAME, FOOTPLATES, FRAME, HANDLES, HANDS, LEGS, NOZZLE_EXIT, NOZZLE_GLOW, PACK_METAL, PACK_PAINTED, PLAIN,
     REAR_WHEEL_AT, REAR_WHEELS, ROCKETS, SEAT, SHOES, SIDES } from './museumWheelchairModel'
 
@@ -66,7 +66,7 @@ function MuseumWheelchairRockets({ thrust }) {
         state.current.flame = flame
         return () => flame.dispose()
     }, [flame])
-    useFrame((_, frameDelta) => {
+    useWorldFrame((_, frameDelta) => {
         const delta = Math.min(frameDelta, 0.05)
         const motion = state.current
         const target = thrust?.current ?? 0
@@ -160,7 +160,7 @@ export function MuseumWheelchairChassis({ leftWheel, rightWheel, thrust = null }
     const materials = museumWheelchairMaterials()
     const chassis = useRef(null)
     const plain = useRef(false)
-    useFrame(({ camera }) => {
+    useWorldFrame(({ camera }) => {
         // (Everybody carries one about, unseen, for when they ride.)
         if (!chassis.current.parent.visible) return
         const { elements } = chassis.current.matrixWorld
@@ -213,7 +213,7 @@ function placeHand(hand, side, stroke, drive, time, raised) {
 
 function MuseumWheelchairHands({ drive }) {
     const hands = useRef([])
-    useFrame(({ clock, camera }) => {
+    useWorldFrame(({ clock, camera }) => {
         // Only while they show: the chair is parked most of the time.
         if (!hands.current[0]?.parent.visible) return
         // How far down the player is looking (the view is turned 'YXZ').
@@ -251,7 +251,7 @@ function MuseumWheelchair({ chair, ride, world, visitorCollidersRef }) {
         }
         return () => { delete holder.updateMatrixWorld }
     }, [chair])
-    useFrame((_, frameDelta) => {
+    useWorldFrame((_, frameDelta) => {
         if (!group.current) return
         // The chair's own speed (it is driven elsewhere) lights the rockets
         // and moves the rider's hands.

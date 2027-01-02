@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { museumTouch } from '../../utils/museumLayers'
 import { MUSEUM_HALL_SIGHT, museumIsBehind } from '../../utils/museumHallReach'
@@ -11,6 +10,7 @@ import { museumHallWallDressing, museumRoomWallDressing } from '../../utils/muse
 import { compose, garlandMaterials, hangGarlands, hangSwags, merged, tinted } from './museumGarlands'
 import { GARLAND_MATERIAL } from './museumFestiveLights'
 import MuseumGlows from './MuseumGlows'
+import { useWorldFrame } from './useWorldFrame'
 
 // The hall and its rooms dressed for the season (museumGarlands.js): round
 // every doorway, along the walls, and at the end of the year with lights in
@@ -22,7 +22,7 @@ export function Hung({ name = 'museum-garlands', look, build, lit = true, sight 
     const box = useMemo(() => green.geometry.boundingBox.clone().union(trim.geometry.boundingBox), [green, trim])
     const materials = garlandMaterials(look)
     useEffect(() => () => { green.geometry.dispose(); trim.geometry.dispose(); glow.dispose() }, [green, trim, glow])
-    useFrame(({ camera }) => {
+    useWorldFrame(({ camera }) => {
         group.current.visible = !museumIsBehind(camera, box)
         if (!group.current.visible) return
         sight?.look(camera)
@@ -98,7 +98,7 @@ function PaperStars({ at }) {
     const cords = useRef(null)
     const top = museumVaultHeightAt(0)
     const glows = useMemo(() => at.map(position => ({ position, radius: 1.5, strength: 0.6 })), [at])
-    useFrame(() => {
+    useWorldFrame(() => {
         if (!stars.current) return
         const time = MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime.value
         // They brighten with the other lamps, and hang from the vault on a long cord, each turning a little as it swings.

@@ -42,8 +42,11 @@ function easeVector(vector, [x, y, z], rate) {
     vector.z = ease(vector.z, z, rate)
 }
 
+// (Asked in every frame, so the question is only put once: its answer stays up to date.)
+let reducedMotion = null
 function reducedMotionPreferred() {
-    return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    reducedMotion ??= (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')) || { matches: false }
+    return reducedMotion.matches
 }
 
 // Drives the gallery's sky, weather and lights (see museumGallerySky.js).

@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { useFrame, useThree } from '@react-three/fiber'
+import { useThree } from '@react-three/fiber'
 import { museumTouch } from '../../utils/museumLayers'
 import { MUSEUM_HALL_SIGHT } from '../../utils/museumHallReach'
 import * as THREE from 'three'
@@ -16,6 +16,7 @@ import {
 import { boundGeometry, createMuseumRoundedBox, joinGeometries } from '../../utils/museumPlainGeometry'
 import { museumVeneerMaterial } from './museumHallFinish'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
+import { useWorldFrame } from './useWorldFrame'
 
 // Every moulding shares one material: vertex tones baked into each profile
 // times a per-instance colour. One program serves the hall, every room and
@@ -181,7 +182,7 @@ function BatchedMoldings({ name, parts, sight = null }) {
             })
         }) }
     }, [parts, spec])
-    useFrame(({ camera }) => {
+    useWorldFrame(({ camera }) => {
         if (!batch.current) return
         const { pieces, sides } = placed.current
         const { x, z } = camera.position
