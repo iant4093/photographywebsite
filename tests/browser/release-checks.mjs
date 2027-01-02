@@ -18,7 +18,6 @@ const server = createServer(async (req, res) => {
         res.end(await readFile(file))
     } catch { res.writeHead(500).end() }
 })
-if (process.argv.length) { await import('./temp-proof.mjs') }
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const origin = `http://127.0.0.1:${server.address().port}`
 const clientId = process.env.VITE_COGNITO_CLIENT_ID || 'test-client-id'
