@@ -593,6 +593,61 @@ describe('ManageAlbums', () => {
     expect(api.fetchAlbumsFilteredPage).toHaveBeenCalledTimes(1)
   })
 
+  it('can load more photos after switching albums during a slow load', async () => {
+    let finish
+    const page = (id) => ({ album: null, items: [{ rawKey: `albums/${id}/one.jpg`, thumbnailUrl: `https://cdn.test/${id}.jpg` }], nextCursor: 'more' })
+    api.fetchAlbumMediaPage.mockImplementation((_token, id, { cursor }) => (
+      cursor ? new Promise(resolve => { finish = resolve }) : Promise.resolve(page(id))
+    ))
+    mounted()
+    fireEvent.click(await screen.findByRole('button', { name: 'Summer' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more photos' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Loose Photos' }))
+    await waitFor(() => expect(finish).toBeTypeOf('function'))
+    await act(async () => finish(page('photo')))
+    expect(await screen.findByRole('button', { name: 'Load more photos' })).toBeEnabled()
+  })
+
+  it('closes an album whose photos cannot load, instead of showing another album’s', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.fetchAlbumMediaPage.mockResolvedValueOnce({ album: null, items: [{ rawKey: 'albums/photo/one.jpg', thumbnailUrl: 'https://cdn.test/one.jpg' }], nextCursor: null })
+    mounted()
+    fireEvent.click(await screen.findByRole('button', { name: 'Summer' }))
+    expect(await screen.findByRole('group', { name: 'Item 1 controls' })).toBeInTheDocument()
+    api.fetchAlbumMediaPage.mockRejectedValueOnce(new Error('Connection lost'))
+    fireEvent.click(screen.getByRole('button', { name: 'Loose Photos' }))
+    expect(screen.queryByRole('group', { name: 'Item 1 controls' })).toBeNull()
+    expect(await screen.findByText('Connection lost')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Loose Photos' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('No items yet.')).toBeNull()
+  })
+
+  it('keeps the category order when an album moves to a later category', async () => {
+    const album = (albumId, category, galleryCategoryOrder) => ({ ...albums[0], albumId, title: `Album ${albumId}`, category, galleryCategoryOrder, galleryOrder: galleryCategoryOrder })
+    api.fetchAlbumsFilteredPage.mockResolvedValue({ items: [
+      album('a1', 'Alps', 0), album('a2', 'Alps', 0), album('b1', 'Birds', 1), album('c1', 'City', 2),
+    ], nextCursor: null })
+    api.updateAlbum.mockResolvedValueOnce({ albumId: 'a1', category: 'City' })
+    mounted()
+    await chooseAction('Album a1', 'Edit details')
+    fireEvent.change(screen.getByDisplayValue('Alps'), { target: { value: 'City' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Album updated.')).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['Alps', 'Birds', 'City'])
+  })
+
+  it('renews access when a protected photo stops opening in the viewer', async () => {
+    const client = { ...albums[0], visibility: 'unlisted' }
+    api.fetchAlbumsFilteredPage.mockResolvedValue({ items: [client], nextCursor: null })
+    api.fetchAlbumMediaPage.mockResolvedValue({ album: client, items: [{ id: 'one', rawKey: 'albums/photo/one.jpg', url: 'https://cdn.test/one.jpg' }], nextCursor: null })
+    mounted('/admin/albums?scope=unlisted')
+    await chooseAction('Summer', 'Add or remove photos')
+    fireEvent.click((await screen.findByRole('group', { name: 'Item 1 controls' })).querySelector('img'))
+    const dialog = await screen.findByRole('dialog', { name: 'Manage photo viewer' })
+    fireEvent.error(within(dialog).getByRole('img', { name: /^Photograph/ }))
+    await waitFor(() => expect(api.fetchAlbumMediaPage).toHaveBeenLastCalledWith('admin-token', 'photo', { limit: 1 }))
+  })
+
   it('filters by title and category, and switches type through the toolbar', async () => {
     mounted()
     await screen.findByText('Summer')
