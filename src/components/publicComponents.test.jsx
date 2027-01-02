@@ -504,6 +504,10 @@ describe('VideoPlayer', () => {
     await fail()
     rerender(<VideoPlayer videoInfo={info(start + 1900)} onMediaError={onMediaError} />)
     expect(video.src).toBe('https://x.test/raw.mp4')
+    // Access that is renewed just before the refusal arrives counts too.
+    now.mockReturnValue((start + 2000) * 1000)
+    fireEvent.error(video)
+    await waitFor(() => expect(video.src).toBe('https://x.test/hls.m3u8'))
     now.mockRestore()
   })
 
