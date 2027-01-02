@@ -149,6 +149,22 @@ class ReleaseCleanupTests(unittest.TestCase):
         self.assertEqual(report['eligibleVersions'], 1)
         self.assertEqual(report['deletedVersions'], 0)
 
+    def test_run_needs_a_settled_bootstrap_stack(self):
+        def check(status, protected=True):
+            responses = [
+                {'Account': '123456789012'},
+                {'Stacks': [{'StackStatus': status, 'EnableTerminationProtection': protected,
+                             'Outputs': [{'OutputKey': 'ReleaseArtifactBucketName', 'OutputValue': 'other'}], 'Parameters': []}]},
+            ]
+            with patch.object(cleanup, 'aws', side_effect=responses), self.assertRaises(cleanup.CleanupError) as raised:
+                cleanup.run(account='123456789012')
+            return str(raised.exception)
+        for status in ['UPDATE_COMPLETE', 'UPDATE_ROLLBACK_COMPLETE']:
+            self.assertEqual(check(status), 'unexpected release bucket')
+            self.assertEqual(check(status, False), 'bootstrap stack is not stable and protected')
+        for status in ['UPDATE_IN_PROGRESS', 'UPDATE_ROLLBACK_FAILED']:
+            self.assertEqual(check(status), 'bootstrap stack is not stable and protected')
+
     def test_workflow_and_role_preserve_production_boundaries(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root/'.github/workflows/release-production.yml').read_text()

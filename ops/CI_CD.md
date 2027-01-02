@@ -694,7 +694,8 @@ whole attempt is kept. Cleanup considers both current and noncurrent versions,
 and inventories only the `releases/` prefix.
 
 Cleanup runs only when the application stack is stable and
-termination-protected, the bootstrap stack is `UPDATE_COMPLETE` and
+termination-protected, the bootstrap stack is `UPDATE_COMPLETE` or
+`UPDATE_ROLLBACK_COMPLETE` and
 termination-protected, bucket versioning is enabled, the GitHub release runs
 check out, and the application stack has no available or executing change set.
 It rechecks the application stack before each deletion batch of 100, deletes by
