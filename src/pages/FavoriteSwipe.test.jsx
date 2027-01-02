@@ -316,6 +316,23 @@ describe('All favorites', () => {
         expect(screen.getByText('3 favorites in 2 albums')).toBeInTheDocument()
     })
 
+    it('shows a removed favorite again once it was picked in Swipe', async () => {
+        renderPage('/admin/favorites')
+        await waitFor(() => expect(tiles('Coast')).toHaveLength(1))
+        fireEvent.click(screen.getByRole('button', { name: 'Remove from favorites: photo 1 of 1 in Coast' }))
+        await waitFor(() => expect(api.updateImageThumbnail).toHaveBeenCalledTimes(1))
+        media.a1 = [{ items: [photo('p2')], nextCursor: null }]
+        fireEvent.click(screen.getByRole('tab', { name: 'Swipe' }))
+        const control = await screen.findByRole('combobox', { name: 'Album' })
+        await waitFor(() => expect(control).not.toBeDisabled())
+        selectChoice(control, 'a1')
+        fireEvent.click(await screen.findByRole('button', { name: 'Favorite photo' }))
+        await waitFor(() => expect(api.updateImageThumbnail).toHaveBeenLastCalledWith('admin-token', 'a1', expect.any(String), { isFavorite: true }))
+        media.a1 = [{ items: [photo('p2', { isFavorite: true })], nextCursor: null }]
+        fireEvent.click(screen.getByRole('tab', { name: 'All favorites' }))
+        await waitFor(() => expect(tiles('Coast')).toHaveLength(1))
+    })
+
     it('puts a photo back when removing it fails', async () => {
         api.updateImageThumbnail.mockRejectedValueOnce(new Error('Busy'))
         renderPage('/admin/favorites')

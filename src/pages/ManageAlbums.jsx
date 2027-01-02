@@ -404,6 +404,7 @@ function ManageAlbums() {
             return
         }
         setExpandedAlbumId(album.albumId)
+        setAlbumImages([])
         setLightboxImageKey(null)
         const controller = new AbortController()
         mediaController.current = controller
@@ -431,6 +432,7 @@ function ManageAlbums() {
         } catch (err) {
             if (request !== mediaRequest.current) return
             console.error('Failed to load album images:', err)
+            setExpandedAlbumId(null)
             setActionError(err.message)
         } finally {
             if (request === mediaRequest.current) setLoadingImages(false)
@@ -459,7 +461,7 @@ function ManageAlbums() {
         } catch (err) {
             setActionError(err.message)
         } finally {
-            if (request === mediaRequest.current) setLoadingMoreMedia(false)
+            setLoadingMoreMedia(false)
         }
     }
 
@@ -579,6 +581,16 @@ function ManageAlbums() {
                 ...(updated || {}),
                 ...(Object.hasOwn(updates, 'publishAt') ? { publishAt: updated?.publishAt ?? null } : {}),
             })
+            if (editCategory !== editOriginal.category) {
+                // The answer has no category order, and the one from the old
+                // category would move the whole new category.
+                setAlbums((current) => {
+                    const category = current.find((album) => album.albumId === albumId)?.category
+                    const neighbor = current.find((album) => album.albumId !== albumId && album.category === category)
+                    return current.map((album) => (album.albumId === albumId
+                        ? { ...album, galleryCategoryOrder: neighbor?.galleryCategoryOrder } : album))
+                })
+            }
             closeEditor(albumId)
             setActionSuccess('Album updated.')
             refreshBackupStatus()
@@ -949,6 +961,14 @@ function ManageAlbums() {
     const lightboxIndex = lightboxImageKey === null ? -1 : albumImages.findIndex((image, index) => photoSelectionKey(image, index) === lightboxImageKey)
     const lightboxImage = lightboxIndex >= 0 ? albumImages[lightboxIndex] : null
     const lightboxAlbum = albums.find((album) => album.albumId === expandedAlbumId)
+    // Protected photos stop opening after a while. Asking for the album again,
+    // even one item, renews access, and the viewer then retries the photo.
+    async function renewMediaAccess() {
+        if (!lightboxAlbum || lightboxAlbum.visibility === 'public') return
+        try {
+            await fetchAlbumMediaPage(await getIdToken(), lightboxAlbum.albumId, { limit: 1 })
+        } catch { /* The viewer offers another try. */ }
+    }
     const showPhotoLightbox = typeFilter === 'photo' && expandedAlbumId && lightboxImage
     const navigateLightbox = (direction) => {
         if (!albumImages.length || lightboxIndex < 0 || deletingImageKey || confirmDialog) return
@@ -1155,6 +1175,7 @@ function ManageAlbums() {
                         images={albumImages}
                         index={lightboxIndex}
                         ariaLabel="Manage photo viewer"
+                        onMediaError={renewMediaAccess}
                         onClose={() => { setLightboxImageKey(null); setLightboxNotice(null) }}
                         onNext={() => navigateLightbox(1)}
                         onPrevious={() => navigateLightbox(-1)}

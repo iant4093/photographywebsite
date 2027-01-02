@@ -111,6 +111,34 @@ describe('Admin photo upload', () => {
     expect(firstBody.uploadRequestId).toBe(firstBody.albumId)
   })
 
+  it('saves what the form says once the files are up, not what it said before', async () => {
+    let finish
+    const category = () => container.querySelector('input[aria-label="Category"]')
+    api.uploadFileToS3.mockImplementation(() => new Promise(resolve => { finish = [...(finish || []), resolve] }))
+    const { container } = mounted()
+    populate(container, [new File(['one'], 'one.jpg', { type: 'image/jpeg' })])
+    fireEvent.submit(container.querySelector('form'))
+    await waitFor(() => expect(finish).toHaveLength(2))
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Fixed title' } })
+    fireEvent.change(category(), { target: { value: '' } })
+    fireEvent.click(audience('One client'))
+    const client = await screen.findByRole('combobox', { name: 'Client' })
+    fireEvent.click(client)
+    await screen.findByRole('option', { name: 'client@example.com' })
+    selectChoice(client, 'client@example.com')
+    finish.forEach(resolve => resolve())
+    expect(await screen.findByText('Enter a category before uploading.')).toBeInTheDocument()
+    expect(api.createAlbum).not.toHaveBeenCalled()
+
+    fireEvent.change(category(), { target: { value: 'People' } })
+    fireEvent.submit(container.querySelector('form'))
+    expect(await screen.findByText('Album created.')).toBeInTheDocument()
+    expect(api.uploadFileToS3).toHaveBeenCalledTimes(2)
+    expect(api.createAlbum.mock.calls[0][1]).toMatchObject({
+      title: 'Fixed title', category: 'People', visibility: 'private', ownerEmail: 'client@example.com', isShared: false,
+    })
+  })
+
   it('accepts corrected album details after validation rejection without reuploading', async () => {
     api.createAlbum.mockRejectedValueOnce(Object.assign(new Error('Title is too long'), { status: 400 }))
     const { container } = mounted()

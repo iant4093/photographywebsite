@@ -69,14 +69,16 @@ export default function VideoPlayer({ videoInfo, autoplay = true, controls = tru
             if (!rawUrl || disposed) return
             setFailedHlsUrl(hlsUrl)
         }
+        let accessEnd = null
         const reportRawError = () => {
             if (disposed) return
-            const accessEnd = expiresAtRef.current
             if (accessEnd && Date.now() >= accessEnd) setRefused({ source: rawUrl, expiresAt: accessEnd })
             onMediaErrorRef.current?.()
         }
 
         if (!useHls) {
+            // Renewal can land between this request and its refusal.
+            accessEnd = expiresAtRef.current
             video.src = rawUrl
             video.addEventListener('error', reportRawError)
             video.load()

@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Link } from 'react-router'
 import { EmptyState, LoadError, PanelLoading } from '../AdminKit'
 import SiteSelect from '../../SiteSelect'
-import { fetchAlbumsFiltered } from '../../../utils/api'
+import { fetchAlbumMediaPage, fetchAlbumsFiltered } from '../../../utils/api'
 import { mediaPreviewSrcSet, mediaThumbnailUrl } from '../../../utils/mediaUrls'
 import { albumManageUrl, FAVORITE_ALBUMS_QUERY, loadAlbumPhotos, mediaKey } from './favoritesData'
 
@@ -125,6 +125,10 @@ export default function AllFavorites({
             load()
             onStaleSeen?.()
         } else if (staleAlbums?.size) {
+            // A photo taken out here may have been picked again in Swipe.
+            for (const tag of [...removed.current]) {
+                if (staleAlbums.has(tag.slice(0, tag.indexOf('|')))) removed.current.delete(tag)
+            }
             load(new Set(staleAlbums))
             onStaleSeen?.()
         }
@@ -212,6 +216,14 @@ export default function AllFavorites({
     const viewerAlbum = viewer && albums.find((album) => album.albumId === viewer.albumId)
     const viewerPhotos = (viewer && sections[viewer.albumId]?.photos) || []
     const viewerIndex = viewer ? viewerPhotos.findIndex((photo) => mediaKey(photo) === viewer.key) : -1
+    // Protected photos stop opening after a while. Asking for the album again,
+    // even one item, renews access, and the viewer then retries the photo.
+    const renewMediaAccess = async () => {
+        if (!viewerAlbum || viewerAlbum.visibility === 'public') return
+        try {
+            await fetchAlbumMediaPage(await getIdToken(), viewerAlbum.albumId, { limit: 1 })
+        } catch { /* The viewer offers another try. */ }
+    }
     const stepViewer = (step) => {
         if (!viewerPhotos.length) return
         const next = viewerPhotos[(viewerIndex + step + viewerPhotos.length) % viewerPhotos.length]
@@ -328,6 +340,7 @@ export default function AllFavorites({
                         index={viewerIndex}
                         ariaLabel={`Favorites in ${albumTitle(viewerAlbum)}`}
                         canShare={false}
+                        onMediaError={renewMediaAccess}
                         onClose={() => setViewer(null)}
                         onNext={() => stepViewer(1)}
                         onPrevious={() => stepViewer(-1)}
