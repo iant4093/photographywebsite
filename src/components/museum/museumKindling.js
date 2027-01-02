@@ -2,12 +2,12 @@ import * as THREE from 'three'
 import { museumEarlyEffects, shareOneEffect } from './museumOneEffect'
 import { shareOneFlat } from './museumOneFlat'
 import { shareOneLit } from './museumOneLit'
-import { asMuseumPage } from './museumOneShader'
+import { asMuseumPage, setMuseumCeilingLamps } from './museumOneShader'
 import { MUSEUM_REFLECTIONS_SIZE } from './museumReflections'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 import { museumHasArrived, museumMayBuild, museumQuietFor } from '../../utils/museumAhead'
 import { museumFree, museumStandsStill } from '../../utils/museumStill'
-import { isFirefoxBrowser, museumSpareCanvas, supportsImmersiveGallery, usesTouchControls } from '../../utils/museumSupport'
+import { isFirefoxBrowser, museumCeilingLamps, museumSpareCanvas, supportsImmersiveGallery, usesTouchControls } from '../../utils/museumSupport'
 // (It changes what three writes: a shader built from other words is of no use to the gallery.)
 import '../../utils/museumLightLoop'
 
@@ -185,8 +185,8 @@ let ahead = null
 let spare = null
 let finest = null
 export function kindleMuseumAhead() {
+    if (ahead || !supportsImmersiveGallery()) return ahead
     const touch = usesTouchControls()
-    if (ahead || touch || !supportsImmersiveGallery()) return ahead
     try {
         const canvas = museumSpareCanvas()
         const gl = new THREE.WebGLRenderer({ canvas, context: canvas.getContext('webgl2'), antialias: !isFirefoxBrowser() })
@@ -195,7 +195,9 @@ export function kindleMuseumAhead() {
         // (Asked while nothing is under way. Later on the page would stand still for the answer.)
         finest = gl.capabilities.getMaxAnisotropy()
         gl.debug.checkShaderErrors = false
-        gl.shadowMap.enabled = true
+        // (As MuseumScene and its canvas have it, or none of these would be of any use to them.)
+        setMuseumCeilingLamps(museumCeilingLamps(touch))
+        gl.shadowMap.enabled = !touch
         gl.shadowMap.type = THREE.PCFShadowMap
         setMuseumRenderer(gl, touch)
         // (In the gallery itself the graphics side shall never be without work.)

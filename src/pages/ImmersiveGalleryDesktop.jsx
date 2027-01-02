@@ -53,6 +53,7 @@ import {
 import {
     buildBakedFloorGrid,
     isFirefoxBrowser,
+    museumCeilingLamps,
     museumHallSconcePlacements,
     persistMuseumPreferences,
     readMuseumPreferences,
@@ -6074,7 +6075,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     const photoTheme = photoWorld ? museumPhotoTheme(photoWorld.theme) : null
     const fog = isMuseumPhotoRoom(wing) ? photoTheme.fog : wing ? { color: '#151310', near: 1e5, far: 2e5 } : { color: '#151310', near: 30, far: 120 }
     const materials = useMuseumMaterials()
-    const spotlightSlots = !touchMode && !isFirefoxBrowser() ? 2 : 1
+    const spotlightSlots = museumCeilingLamps(touchMode)
     // (Before anything here is given its shader.)
     useMemo(() => setMuseumCeilingLamps(spotlightSlots), [spotlightSlots])
     const gl = useThree(state => state.gl)

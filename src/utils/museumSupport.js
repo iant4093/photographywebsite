@@ -26,6 +26,9 @@ export function usesTouchControls() {
         || (window.innerWidth < 900 && (navigator.maxTouchPoints || 0) > 0)
 }
 
+// How many ceiling lamps really light what is near them: what a shader has places for.
+export const museumCeilingLamps = touch => (touch || isFirefoxBrowser() ? 1 : 2)
+
 export const DEFAULT_MUSEUM_PREFERENCES = Object.freeze({
     sensitivity: 1,
     bobStrength: 0.24,
