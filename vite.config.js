@@ -104,7 +104,7 @@ export default defineConfig(({ mode }) => {
             if (id.includes('/three/')) return 'vendor-three-core'
             if (id.includes('@react-three/')) return 'vendor-react-three'
             if (id.includes('@marsidev/react-turnstile')) return 'vendor-turnstile'
-            if (id.includes('/blurhash/')) return 'vendor-imaging'
+            if (id.includes('react-blurhash') || id.includes('/blurhash/')) return 'vendor-imaging'
             if (id.includes('react-dom') || id.includes('react-router') || /node_modules\/react\//.test(id)) return 'vendor-react'
             return undefined
           },
