@@ -13,6 +13,9 @@ done
 release_sha="${RELEASE_SHA:-${GITHUB_SHA:?GITHUB_SHA is required}}"
 [[ "$release_sha" =~ ^[0-9a-f]{40}$ ]] || { echo 'Release SHA must be exact.' >&2; exit 2; }
 : "${PARAMETER_ADDITIONS_PATH:=ops/ci/release_parameter_additions.json}"
+# A manual redeploy brings the environment policy and function count that its
+# release was reviewed with; today's describe today's template.
+: "${RELEASE_RULES:=ops/ci}"
 
 workspace="${RUNNER_TEMP:?RUNNER_TEMP is required}/backend-plan"
 mkdir -p "$workspace"
@@ -37,7 +40,7 @@ python3 ops/ci/release_guard.py previous-parameters \
 python3 ops/ci/release_guard.py template-environment-policy \
   backend/template.yaml ops/ci/template_environment_policy.json --template-kind source
 python3 ops/ci/release_guard.py template-environment-policy \
-  release/backend/.aws-sam/build/template.yaml ops/ci/template_environment_policy.json --template-kind built
+  release/backend/.aws-sam/build/template.yaml "$RELEASE_RULES/template_environment_policy.json" --template-kind built
 
 detection_id="$(aws cloudformation detect-stack-drift \
   --region "$AWS_REGION" \
@@ -62,7 +65,7 @@ expected_object_count="$(jq -er '
   then .codeUriCount
   else error("invalid release artifact contract")
   end
-' ops/ci/release_artifact_contract.json)"
+' "$RELEASE_RULES/release_artifact_contract.json")"
 python3 ops/ci/bind_s3_versions.py \
   "$workspace/packaged-unbound.yaml" "$workspace/packaged.yaml" \
   --bucket "$ARTIFACT_BUCKET" --region "$AWS_REGION" \
@@ -124,7 +127,7 @@ if ! aws cloudformation wait change-set-create-complete \
   exit 2
 fi
 
-CHANGE_SET_NAME="$change_set_name" \
+if ! CHANGE_SET_NAME="$change_set_name" \
 EXPECTED_STACK_NAME="$STACK_NAME" \
 EXPECTED_RELEASE_SHA="$release_sha" \
 EXPECTED_TEMPLATE_SHA256="$packaged_template_sha" \
@@ -132,7 +135,11 @@ EXPECTED_STACK_PARAMETERS_PATH="$workspace/stack.json" \
 EXPECTED_REQUESTED_PARAMETERS_PATH="$workspace/parameters.json" \
 PARAMETER_ADDITIONS_PATH="$PARAMETER_ADDITIONS_PATH" \
 CHANGE_PAGES_PATH="$workspace/change-pages.json" \
-  ./ops/ci/collect_change_set.sh
+  ./ops/ci/collect_change_set.sh; then
+  # A refused plan left behind would block the next release's storage cleanup.
+  aws cloudformation delete-change-set --region "$AWS_REGION" --change-set-name "$change_set_id" || true
+  exit 2
+fi
 
 echo "noop=false" >> "$GITHUB_OUTPUT"
 echo "change_set_name=$change_set_name" >> "$GITHUB_OUTPUT"

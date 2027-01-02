@@ -2955,6 +2955,81 @@ class WorkflowPolicyTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 9, result.stderr)
                     self.assertIn(f"--release-sha {expected} ", (workspace / "call").read_text(encoding="utf-8"))
 
+    def test_rerun_of_a_replaced_release_is_refused(self):
+        release = (ROOT / ".github/workflows/release-production.yml").read_text(encoding="utf-8")
+        for job in ("backend-plan", "multiplayer-deploy", "frontend-deploy"):
+            body = re.search(rf"(?ms)^  {job}:\n.*?(?=^  \S|\Z)", release)[0]
+            self.assertIn("actions: read", body)
+            self.assertLess(body.index("run: ./ops/ci/rerun_guard.sh"), body.index("role-to-assume"))
+        runs = [
+            {"run_number": 7, "conclusion": "success"},
+            {"run_number": 6, "conclusion": "cancelled"},
+            {"run_number": 5, "conclusion": "failure"},
+        ]
+        for number, attempt, available, expected in (
+            (5, 1, True, 0), (5, 2, True, 2), (6, 2, True, 2), (7, 2, True, 0), (7, 1, False, 0), (7, 2, False, 1),
+        ):
+            with self.subTest(number=number, attempt=attempt, available=available), tempfile.TemporaryDirectory() as directory:
+                tool = Path(directory) / "gh"
+                (Path(directory) / "runs").write_text(json.dumps({"workflow_runs": runs}), encoding="utf-8")
+                tool.write_text(
+                    f"#!/bin/bash\n{f'cat {directory}/runs' if available else 'exit 1'}\n", encoding="utf-8")
+                tool.chmod(0o755)
+                result = subprocess.run(
+                    ["bash", "ops/ci/rerun_guard.sh"], cwd=ROOT, capture_output=True, text=True, timeout=30,
+                    env={"PATH": f"{directory}:/usr/local/bin:/usr/bin:/bin", "GH_TOKEN": "test", "GITHUB_REPOSITORY": "o/r",
+                         "GITHUB_RUN_NUMBER": str(number), "GITHUB_RUN_ATTEMPT": str(attempt)},
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_backend_plan_uses_the_selected_rules_and_drops_a_refused_change_set(self):
+        manual = (ROOT / ".github/workflows/manual-release.yml").read_text(encoding="utf-8")
+        plan_job = re.search(r"(?ms)^  backend-plan:\n.*?(?=^  \S)", manual)[0]
+        self.assertIn("fetch-depth: 0", plan_job)
+        self.assertIn('git show "${SOURCE_SHA}:ops/ci/${name}" > "release-rules/${name}"', plan_job)
+        self.assertIn("RELEASE_RULES: release-rules", plan_job)
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            (workspace / "rules").mkdir()
+            (workspace / "rules/release_artifact_contract.json").write_text('{"version": 1, "codeUriCount": 7}')
+            for name, body in {
+                "aws": f"""echo "$*" >> {workspace}/calls
+case "$*" in
+  *get-bucket-versioning*) echo Enabled ;;
+  *put-object*) echo version ;;
+  *DetectionStatus*) printf 'DETECTION_COMPLETE\\tIN_SYNC\\n' ;;
+  *"[Status, ExecutionStatus]"*) printf 'CREATE_COMPLETE\\tAVAILABLE\\n' ;;
+  *create-change-set*) echo plan-id ;;
+  *) echo other ;;
+esac""",
+                "python3": f"""echo "$*" >> {workspace}/calls
+case "$*" in *bind_s3_versions*) echo '{{"templateSha256": "{"c" * 64}"}}' ;; esac""",
+                "sam": "exit 0",
+            }.items():
+                tool = workspace / name
+                tool.write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+                tool.chmod(0o755)
+            (workspace / "backend-plan").mkdir()
+            (workspace / "backend-plan/packaged.yaml").touch()
+            result = subprocess.run(
+                ["bash", "ops/ci/backend_plan.sh"], cwd=ROOT, capture_output=True, text=True, timeout=30,
+                env={
+                    "PATH": f"{workspace}:/usr/local/bin:/usr/bin:/bin", "RUNNER_TEMP": directory, "RELEASE_SHA": "b" * 40,
+                    "RELEASE_RULES": str(workspace / "rules"), "GITHUB_OUTPUT": str(workspace / "output"),
+                    **{name: "test" for name in (
+                        "AWS_REGION", "STACK_NAME", "ARTIFACT_BUCKET", "ARTIFACT_KMS_KEY_ARN",
+                        "CLOUDFORMATION_EXECUTION_ROLE_ARN", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")},
+                },
+            )
+            calls = (workspace / "calls").read_text(encoding="utf-8")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("Change set identity does not match", result.stderr)
+            self.assertIn(f"{workspace}/rules/template_environment_policy.json --template-kind built", calls)
+            self.assertIn("ops/ci/template_environment_policy.json --template-kind source", calls)
+            self.assertIn("--expected-object-count 7", calls)
+            self.assertIn("delete-change-set --region test --change-set-name plan-id", calls)
+            self.assertFalse((workspace / "output").exists())
+
     def test_release_artifacts_preserve_manifested_hidden_public_files(self):
         quality = (ROOT / ".github/workflows/_quality.yml").read_text(
             encoding="utf-8"
