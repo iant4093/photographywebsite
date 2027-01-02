@@ -13,7 +13,7 @@ import boto3
 
 from front_door import verify_front_door_request
 from response_helpers import error_response, internal_error, json_response
-from security_helpers import check_rate_limit
+from security_helpers import check_rate_limit, client_ip
 from validation_helpers import ValidationError, parse_json_body, validate_uuid
 
 
@@ -215,7 +215,7 @@ def handler(event, context):
         return denied
     try:
         _validate_origin(event)
-        source_ip = str(((event or {}).get("requestContext", {}).get("http", {}).get("sourceIp") or "unknown"))[:64]
+        source_ip = client_ip(event)
         body = parse_json_body(event, max_bytes=16 * 1024)
         if set(body) != {"events"} or not isinstance(body.get("events"), list):
             raise ValidationError("events must be an array")

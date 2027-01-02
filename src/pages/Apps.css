@@ -1,22 +1,38 @@
+.linen-site .app-categories {
+  display: grid;
+  gap: clamp(3rem, 6vw, 5rem);
+}
+
 .linen-site .app-modules {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(1.25rem, 2vw, 1.75rem);
 }
 
 /* Keep the arrow in its own row so descriptions can wrap at any width. */
 .linen-site .app-modules .explore-module-card {
-  grid-template-rows: auto minmax(8rem, 1fr) auto auto;
+  grid-template-rows: minmax(7rem, 1fr) auto auto;
   row-gap: 1rem;
+  min-height: clamp(20rem, 27vw, 24rem);
+  padding: 1.5rem;
 }
 
 .linen-site .app-modules .explore-module-arrow {
   position: static;
   justify-self: end;
+  font-size: 1.4rem;
   line-height: 1;
 }
 
-.linen-site .app-modules .explore-module-card h2 {
-  font-size: clamp(1.8rem, 3.2vw, 2.6rem);
+.linen-site .app-modules .explore-module-card h3 {
+  margin-bottom: 0.55rem;
+  font: 400 clamp(1.6rem, 2.1vw, 1.9rem)/1.1 var(--font-serif);
   overflow-wrap: anywhere;
+}
+
+/* Two lines for every description keeps the titles in a row level. */
+.linen-site .app-modules .explore-module-card p {
+  min-height: 3.2em;
+  font-size: 0.9rem;
 }
 
 .linen-site .app-module-art {
@@ -29,7 +45,7 @@
 
 .linen-site .app-module-art svg {
   width: 100%;
-  max-width: 22rem;
+  max-width: 13rem;
   stroke-width: 1.5;
   transition: transform 260ms ease;
 }
@@ -83,15 +99,58 @@
   background: var(--color-charcoal);
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1199px) {
   .linen-site .app-modules {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
+/* Phones list the apps as short rows, so the whole collection stays easy to scan. */
 @media (max-width: 720px) {
   .linen-site .app-modules {
     grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+
+  .linen-site .app-modules .explore-module-card {
+    grid-template-rows: auto;
+    grid-template-columns: 5rem minmax(0, 1fr) auto;
+    column-gap: 1.1rem;
+    align-items: center;
+    min-height: 0;
+    padding: 1.1rem;
+    box-shadow: 5px 6px 0 rgba(91, 70, 51, 0.075);
+  }
+
+  .linen-site .app-modules .explore-module-card h3 {
+    margin-bottom: 0.3rem;
+    font-size: 1.45rem;
+  }
+
+  .linen-site .app-modules .explore-module-card p {
+    min-height: 0;
+  }
+
+  .linen-site .app-modules .app-status {
+    margin-bottom: 0.35rem;
+  }
+
+  .linen-site .app-modules .app-module-art svg {
+    stroke-width: 3;
+  }
+}
+
+@media (max-width: 359px) {
+  .linen-site .app-modules .explore-module-card {
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+  }
+
+  .linen-site .app-modules .explore-module-card h3 {
+    font-size: 1.3rem;
+  }
+
+  .linen-site .app-modules .explore-module-arrow {
+    display: none;
   }
 }
 

@@ -3,8 +3,13 @@ import { useCallback, useState } from 'react'
 // Overview "Needs attention" items the admin has dismissed, kept in this
 // browser. Each key carries the item's version (an alarm's last state change,
 // a schedule time…), so the same problem coming back shows up again.
-const STORAGE_KEY = 'ian-photography-admin-dismissed'
+export const ADMIN_DISMISSED_STORAGE_KEY = 'ian-photography-admin-dismissed'
+const STORAGE_KEY = ADMIN_DISMISSED_STORAGE_KEY
 const KEEP_MS = 60 * 86_400_000
+
+export function clearDismissedAttention() {
+    try { window.localStorage.removeItem(STORAGE_KEY) } catch { /* private mode: nothing to clear */ }
+}
 
 function read() {
     try {

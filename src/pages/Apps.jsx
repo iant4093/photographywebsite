@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { APP_MODULES } from '../utils/appModules'
+import { APP_CATEGORIES, APP_MODULES } from '../utils/appModules'
 import { handlePointerTilt } from '../utils/pointerTilt'
 import { saveVerticalScroll } from '../utils/scroll'
 import './Explore.css'
@@ -78,6 +78,38 @@ function AppArt({ id }) {
                     <circle cx="173" cy="62" r="4" />
                     <path d="M56 76h12m-12 9h12m45 32v20m14-20v20m-38 0h62" />
                 </svg>
+            ) : id === 'truongcode' ? (
+                <svg viewBox="0 0 240 160" fill="none" stroke="currentColor">
+                    <rect x="32" y="26" width="176" height="108" rx="2" />
+                    <path d="M32 46h176M44 36h3m7 0h3m7 0h3M82 72 62 90l20 18m30-36 20 18-20 18m44 0h32" />
+                </svg>
+            ) : id === 'truongclips' ? (
+                <svg viewBox="0 0 240 160" fill="none" stroke="currentColor">
+                    <rect x="32" y="26" width="176" height="76" rx="2" />
+                    <path d="m110 48 26 16-26 16V48ZM32 118h176v18H32v-18Zm12-8v34m92-34v34" />
+                    <path d="M56 127h8m8 0h8m8 0h8m8 0h8m8 0h4" />
+                </svg>
+            ) : id === 'truongchat' ? (
+                <svg viewBox="0 0 240 160" fill="none" stroke="currentColor">
+                    <path d="M34 30h108v66H78l-22 20V96H34V30Z" />
+                    <path d="M158 58h48v60h-18v18l-20-18h-54V96M58 52h60m-60 20h38" />
+                </svg>
+            ) : id === 'truongfiles' ? (
+                <svg viewBox="0 0 240 160" fill="none" stroke="currentColor">
+                    <path d="M32 40V28h52l12 12h112v94H32V40Zm0 0h64M120 54v80M32 54h176" />
+                    <path d="M46 72h50m-50 18h36m-36 18h44m46-36h50m-50 18h36m-36 18h44" />
+                </svg>
+            ) : id === 'truonglauncher' ? (
+                <svg viewBox="0 0 240 160" fill="none" stroke="currentColor">
+                    <rect x="50" y="26" width="46" height="46" rx="8" /><rect x="144" y="26" width="46" height="46" rx="8" />
+                    <rect x="50" y="88" width="46" height="46" rx="8" /><rect x="144" y="88" width="46" height="46" rx="8" />
+                    <path d="M167 98v22m-9-9 9 9 9-9M61 49h24m-24 62h24m70-62h24" />
+                </svg>
+            ) : id === 'truongradar' ? (
+                <svg viewBox="0 0 240 160" fill="none" stroke="currentColor">
+                    <circle cx="120" cy="80" r="56" /><circle cx="120" cy="80" r="32" /><circle cx="120" cy="80" r="4" />
+                    <path d="M120 14v12m0 108v12M54 80h12m108 0h12M50 46a78 78 0 0 0 0 68M36 38a96 96 0 0 0 0 84" />
+                </svg>
             ) : (
                 <svg viewBox="0 0 240 160" fill="none" stroke="currentColor">
                     <path d="M34 53h42l12-19h64l12 19h42v79H34V53Z" />
@@ -112,34 +144,43 @@ export default function Apps() {
         <div className="explore-page apps-page animate-fade-in pt-[74px]">
             <header className="explore-header max-w-7xl mx-auto px-6 pt-14 pb-8 md:pt-20 md:pb-12">
                 <div className="linen-section-heading editorial-motion-frame">
-                    <span>Apps & tools</span>
+                    <span>Software</span>
                     <h1 className="font-serif text-4xl md:text-6xl font-normal text-charcoal">Apps</h1>
                     <p>Photography, media, and desktop tools.</p>
                 </div>
             </header>
-            <section className="explore-modules app-modules max-w-7xl mx-auto px-6 pb-20 md:pb-28" aria-label="Apps">
-                {APP_MODULES.map((module, index) => (
-                    <Link
-                        key={module.id}
-                        data-route-card="app"
-                        to={module.path}
-                        className="explore-module-card linen-media-frame linen-photo-frame editorial-motion-media"
-                        onClick={() => saveVerticalScroll('/apps')}
-                        onPointerMove={handlePointerTilt}
-                        onPointerLeave={handlePointerTilt}
-                    >
-                        <span className="linen-photo-glow" />
-                        <span className="explore-module-number">{String(index + 1).padStart(2, '0')}</span>
-                        <AppArt id={module.id} />
-                        <div>
-                            <span className="app-status">{module.comingSoon ? 'Coming soon' : 'Available now'}</span>
-                            <h2>{module.title}</h2>
-                            <p>{module.detail}</p>
+            <div className="app-categories max-w-7xl mx-auto px-6 pb-20 md:pb-28">
+                {APP_CATEGORIES.map((category, index) => (
+                    <section key={category.id} className="catalog-section" aria-labelledby={`apps-${category.id}`}>
+                        <div className="flex items-center gap-4 mb-8">
+                            <span className="linen-category-number shrink-0">{String(index + 1).padStart(2, '0')}</span>
+                            <h2 id={`apps-${category.id}`} className="font-serif text-2xl font-normal text-charcoal">{category.title}</h2>
                         </div>
-                        <span className="explore-module-arrow" aria-hidden="true">→</span>
-                    </Link>
+                        <div className="explore-modules app-modules">
+                            {category.modules.map(module => (
+                                <Link
+                                    key={module.id}
+                                    data-route-card="app"
+                                    to={module.path}
+                                    className="explore-module-card linen-media-frame linen-photo-frame editorial-motion-media"
+                                    onClick={() => saveVerticalScroll('/apps')}
+                                    onPointerMove={handlePointerTilt}
+                                    onPointerLeave={handlePointerTilt}
+                                >
+                                    <span className="linen-photo-glow" />
+                                    <AppArt id={module.id} />
+                                    <div>
+                                        <span className="app-status">{module.comingSoon ? 'Coming soon' : module.platform}</span>
+                                        <h3>{module.title}</h3>
+                                        <p>{module.detail}</p>
+                                    </div>
+                                    <span className="explore-module-arrow" aria-hidden="true">→</span>
+                                </Link>
+                            ))}
+                        </div>
+                    </section>
                 ))}
-            </section>
+            </div>
         </div>
     )
 }

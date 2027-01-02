@@ -1,4 +1,5 @@
 import { AdminPage, EmptyState, Notice, Panel, StatCard, StatusDot } from '../components/admin/AdminKit'
+import LiveStatusPanel from '../components/admin/reports/LiveStatusPanel'
 import { RefreshButton, ReportBody } from '../components/admin/reports/ReportParts'
 import { statusTone } from '../components/admin/reports/statusTone'
 import { useAdminReport } from '../hooks/useAdminReport'
@@ -15,14 +16,14 @@ function formatDate(value) {
 
 function HealthReport({ report }) {
     const headline = report.overall === 'healthy' ? 'All good' : report.overall === 'incident' ? 'Needs a look' : 'Unclear'
+    const unknown = report.summary?.unknownAlarms || 0
     return (
         <>
-            <section className="admin-stats" aria-label="Site health summary">
+            <section className="admin-stats is-four" aria-label="Site health summary">
                 <StatCard label="Current status" value={headline} tone={statusTone(report.overall)} detail={`${titleCase(report.overall)} · Checked ${formatDate(report.generatedAt)}`} />
                 <StatCard label="Checks passing" value={`${report.summary?.checksPassing || 0} / ${report.summary?.checksTotal || 0}`} />
-                <StatCard label="Active alarms" value={report.summary?.activeAlarms || 0} />
+                <StatCard label="Active alarms" value={report.summary?.activeAlarms || 0} detail={unknown ? `${unknown} can’t be read right now` : undefined} />
                 <StatCard label="Monitored alarms" value={report.summary?.monitoredAlarms || 0} />
-                <StatCard label="Unknown states" value={report.summary?.unknownAlarms || 0} />
             </section>
 
             <Panel title="Website and infrastructure" flush>
@@ -66,6 +67,7 @@ function SiteHealth() {
 
     return (
         <AdminPage title="Site health" actions={<RefreshButton onClick={report.refresh} disabled={report.loading} refreshing={report.refreshing} />}>
+            <LiveStatusPanel />
             <ReportBody data={report.data} error={report.error} loading={report.loading} busy={report.refreshing} onRetry={report.refresh}
                 loadingLabel="Checking website health" errorTitle="Couldn’t check site health.">
                 {(current) => <HealthReport report={current} />}

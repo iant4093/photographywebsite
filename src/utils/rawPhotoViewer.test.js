@@ -3,11 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const prefetch = vi.hoisted(() => ({ prefetchPhoto: vi.fn() }))
 vi.mock('./viewerImageWarmup', () => ({ warmViewerImage: prefetch.prefetchPhoto }))
 
+import { clearApiCache } from './api'
 import {
+    cachedRawPhotoFolder,
+    clearRawPhotoFolderCache,
     createLightboxPrefetchPool,
     lightboxCssWidth,
     lightboxStageBounds,
     rawPhotoFolderHref,
+    storeRawPhotoFolder,
     toViewerPhoto,
 } from './rawPhotoViewer'
 
@@ -76,5 +80,20 @@ describe('raw photo viewer helpers', () => {
         pool.keep([one])
         pool.clear()
         expect(prefetch.prefetchPhoto.mock.results.at(-1).value).toHaveBeenCalledOnce()
+    })
+
+    it('purges cached Drive folder listings when the API cache is cleared', () => {
+        clearRawPhotoFolderCache()
+        const listing = { folder: { id: 'priv-1', name: 'Private Shoot' }, photos: [{ id: 'p1', thumbnail: THUMB }] }
+        storeRawPhotoFolder('priv-1', listing)
+        expect(cachedRawPhotoFolder('priv-1')).toBe(listing)
+
+        clearApiCache({ sessionChanged: true })
+        expect(cachedRawPhotoFolder('priv-1')).toBeNull()
+
+        storeRawPhotoFolder('priv-2', listing)
+        expect(cachedRawPhotoFolder('priv-2')).toBe(listing)
+        clearApiCache()
+        expect(cachedRawPhotoFolder('priv-2')).toBeNull()
     })
 })

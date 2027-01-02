@@ -1,3 +1,4 @@
+import { onApiCacheClear } from './api'
 import { PREVIEW_WIDTHS } from './mediaUrls'
 import { warmViewerImage } from './viewerImageWarmup'
 
@@ -10,6 +11,8 @@ const folderCache = new Map()
 export function clearRawPhotoFolderCache() {
     folderCache.clear()
 }
+
+onApiCacheClear(clearRawPhotoFolderCache)
 
 export function cachedRawPhotoFolder(folderId) {
     const entry = folderCache.get(folderId)

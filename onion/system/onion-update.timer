@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for a new onion site version every 10 minutes
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*:0/10
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target

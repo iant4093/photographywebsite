@@ -30,7 +30,7 @@ export function shareUrlForPathVideo(pathname, videoId) {
     return mediaUrl(pathname, 'video', videoId)
 }
 
-async function copyText(value) {
+export async function copyText(value) {
     if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(value)
         return

@@ -1,0 +1,14 @@
+.linen-site .explore-photo-card { display: block; }
+.linen-site .explore-photo-image { min-height: 0; }
+.linen-site .explore-game-photo { grid-template-columns: minmax(0, 1fr); }
+.linen-site .explore-game-options label { display: grid; place-items: center; }
+.linen-site .explore-game-options input:focus-visible + label { outline: 2px solid var(--color-amber-dark); outline-offset: 3px; }
+/* Picking an answer is a radio button. The rest follows from it. */
+.linen-site .explore-game-board:has(.explore-game-options input:checked) label { pointer-events: none; }
+.linen-site .explore-game-options:has(input:checked) .onion-right + label { color: #f8f4eb; border-color: #46664d; background: #46664d; }
+.linen-site .explore-game-options input:checked:not(.onion-right) + label { color: #f8f4eb; border-color: #8a4239; background: #8a4239; }
+.linen-site .explore-game-actions { visibility: hidden; }
+.linen-site .explore-game-board:has(input:checked) :is(.explore-game-answer, .explore-game-actions) { visibility: visible; }
+.linen-site .explore-game-board:has(input:checked) .explore-game-skip { display: none; }
+.linen-site .explore-game-board:has(.onion-right:checked) .onion-if-wrong, .linen-site .explore-game-board:not(:has(.onion-right:checked)) .onion-if-right { display: none; }
+.linen-site .explore-results-heading > p { flex: none; }

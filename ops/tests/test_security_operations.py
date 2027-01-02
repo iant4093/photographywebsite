@@ -394,6 +394,37 @@ class SecurityTemplateTests(unittest.TestCase):
         self.assertIn("$.detail.alarmName", waf_forward)
         self.assertIn("region: [us-east-1]", waf_forward)
 
+    def test_security_control_disabled_metric_covers_tamper_calls_within_cw_limit(self) -> None:
+        template = decoded_template("ops/security_notifications_template.yaml")
+        metric = template["Resources"]["SecurityControlDisabledMetric"]["Properties"]
+        pattern = metric["FilterPattern"].strip()
+        self.assertLessEqual(len(pattern), 1024)
+        self.assertEqual(metric["MetricTransformations"][0]["MetricName"], "SecurityAlert")
+        for event_name in (
+            "StopLogging",
+            "DeleteTrail",
+            "UpdateTrail",
+            "StopConfigurationRecorder",
+            "DeleteConfigurationRecorder",
+            "DeleteDetector",
+            "UpdateDetector",
+            "DeleteBackupPlan",
+            "DeleteBackupSelection",
+            "DisableSecurityHub",
+            "DisableKey",
+            "ScheduleKeyDeletion",
+            "DeletePublicAccessBlock",
+            "Unsubscribe",
+            "DeleteTopic",
+            "DisableRule",
+            "DeleteRule",
+            "RemoveTargets",
+        ):
+            with self.subTest(event_name=event_name):
+                self.assertIn(f'$.eventName = "{event_name}"', pattern)
+        for source in ("guardduty.amazonaws.com", "sns.amazonaws.com", "events.amazonaws.com"):
+            self.assertIn(f'$.eventSource = "{source}"', pattern)
+
     def test_singletons_require_explicit_confirmed_absent_modes(self) -> None:
         self.assertEqual(MANAGED.count("Default: skip"), 4)
         self.assertEqual(MANAGED.count("create-confirmed-absent"), 8)

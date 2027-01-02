@@ -121,8 +121,12 @@ class OriginalComparisonEndpointTests(unittest.TestCase):
         self.assertEqual(response["statusCode"], 200)
         self.assertEqual(response_body(response)["before"]["status"], "ready")
         self.assertEqual(self.lookup.call_args_list, [call(share_code=SHARE_CODE), call(album_id=ALBUM_ID)])
-        self.rate.assert_called_once_with(
-            f"192.0.2.10:{ALBUM_ID}", "shared_original_comparison", 40, 300, fail_closed=True,
+        self.assertEqual(
+            self.rate.call_args_list,
+            [
+                call("192.0.2.10", "shared_original_comparison_lookup", 60, 300, fail_closed=True),
+                call(f"192.0.2.10:{ALBUM_ID}", "shared_original_comparison", 40, 300, fail_closed=True),
+            ],
         )
         self.assertEqual(self.audit.call_args.kwargs["auth_method"], "share_grant")
 

@@ -86,9 +86,22 @@
   column-gap: 1.25rem;
 }
 
+.linen-site .linen-nav-dropdown-categories {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(15rem, 1fr));
+  column-gap: 2rem;
+}
+
+.linen-site .linen-nav-dropdown-category {
+  padding: 0.6rem 0 0.35rem;
+  color: var(--color-amber-dark);
+  font: 500 0.6rem/1.4 var(--font-sans);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
 .linen-site .linen-nav-dropdown-list--columns,
-.linen-site .linen-nav-dropdown-list--modules,
-.linen-site .linen-nav-dropdown-list--apps {
+.linen-site .linen-nav-dropdown-list--modules {
   grid-template-columns: repeat(2, minmax(13rem, 1fr));
 }
 
@@ -129,6 +142,10 @@
 .linen-site :is(.linen-nav-dropdown-list--modules, .linen-nav-dropdown-list--apps) small {
   flex: initial;
   letter-spacing: 0.02em;
+}
+
+.linen-site .linen-nav-dropdown-panel .linen-nav-dropdown-list--apps a {
+  padding-block: 0.42rem;
 }
 
 .linen-site .linen-nav-dropdown-panel .linen-nav-dropdown-list a:hover,

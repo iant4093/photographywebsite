@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { AdminPage, EmptyState, Panel, PanelLoading, StatCard, StatusDot } from '../components/admin/AdminKit'
+import LiveStatusPanel from '../components/admin/reports/LiveStatusPanel'
 import AdminToasts from '../components/AdminToasts'
 import { useAuth } from '../context/auth'
 import { useAdminReport } from '../hooks/useAdminReport'
@@ -212,12 +213,14 @@ function AdminDashboard() {
                 <Link to="/admin/upload" className="admin-button is-primary">New album</Link>
             </>
         )}>
-            <section className="admin-stats" aria-label="At a glance">
+            <section className="admin-stats is-four" aria-label="At a glance">
                 <SiteTile report={reports.health} acknowledged={siteAcknowledged} />
                 <SpendTile report={reports.costs} />
                 <VisitsTile report={reports.visits} />
                 <DeletedTile report={reports.deleted} now={now} />
             </section>
+
+            <LiveStatusPanel />
 
             <Panel title="Needs attention" flush action={(
                 <span className="admin-panel-actions">

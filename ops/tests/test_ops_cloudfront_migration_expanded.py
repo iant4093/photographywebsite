@@ -517,11 +517,12 @@ class CloudFrontMainTests(unittest.TestCase):
                 "verification_header": "X-Origin-Verify",
                 "public_path_pattern": "/api/public/*",
                 "stats_path_pattern": "/api/public/stats",
+                "social_api_path_pattern": "/api/public/social/*",
                 "private_path_pattern": "/api/*",
                 "social_path_patterns": ["album/*", "video/*"],
                 "public_query_strings": ["cursor"],
-                "public_forward_headers": ["Origin"],
-                "private_forward_headers": ["Authorization"],
+                "public_forward_headers": [],
+                "private_forward_headers": ["Authorization", "CloudFront-Viewer-Address"],
                 "private_forward_cookies": ["ian-photography-set-cookie-passthrough"],
                 "public_cache_policy_name": "public",
                 "stats_cache_policy_name": "stats",
@@ -572,7 +573,23 @@ class CloudFrontMainTests(unittest.TestCase):
         ), patch("sys.stdout", new_callable=io.StringIO):
             self.assertEqual(cloudfront_frontend.main(), 0)
 
-        behaviors = {item["PathPattern"]: item for item in update.call_args.args[1]["CacheBehaviors"]["Items"]}
+        ordered_items = update.call_args.args[1]["CacheBehaviors"]["Items"]
+        ordered_patterns = [item["PathPattern"] for item in ordered_items]
+        behaviors = {item["PathPattern"]: item for item in ordered_items}
+        self.assertLess(
+            ordered_patterns.index("/api/public/social/*"),
+            ordered_patterns.index("/api/public/*"),
+        )
+        social_api = behaviors["/api/public/social/*"]
+        self.assertEqual(social_api["CachePolicyId"], "public-cache")
+        self.assertEqual(social_api["OriginRequestPolicyId"], "public-origin")
+        self.assertEqual(social_api["ResponseHeadersPolicyId"], "html-id")
+        self.assertEqual(social_api["ViewerProtocolPolicy"], "https-only")
+        self.assertEqual(social_api["AllowedMethods"]["Items"], ["GET", "HEAD", "OPTIONS"])
+        self.assertEqual(
+            social_api["FunctionAssociations"]["Items"],
+            [{"EventType": "viewer-request", "FunctionARN": "arn:function/redirect"}],
+        )
         for pattern in ("album/*", "video/*"):
             social = behaviors[pattern]
             # The HTML document is anonymous and keyed only by URL, so the origin's
@@ -598,7 +615,9 @@ class CloudFrontMainTests(unittest.TestCase):
         (private_policy,), private_options = origin_policies.call_args_list[1]
         self.assertEqual(public_policy["Name"], "public-origin")
         self.assertEqual(public_policy["CookiesConfig"], {"CookieBehavior": "none"})
+        self.assertEqual(public_policy["HeadersConfig"], {"HeaderBehavior": "none"})
         self.assertEqual(private_policy["Name"], "private-origin")
+        self.assertIn("CloudFront-Viewer-Address", private_policy["HeadersConfig"]["Headers"]["Items"])
         self.assertEqual(
             private_policy["CookiesConfig"],
             {"CookieBehavior": "whitelist", "Cookies": {"Quantity": 1, "Items": ["ian-photography-set-cookie-passthrough"]}},
@@ -1013,6 +1032,134 @@ class CloudFrontMainTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(SystemExit, "frontend origin"):
             self.run_main(config=config)
+
+    def test_public_media_response_policies_harden_hsts_in_place(self):
+        legacy_policy = {
+            "Name": "IanPublicMedia-IanTruongPhotography-Media-Headers-prod",
+            "Comment": "Preserve media response headers and sandbox direct website-origin documents",
+            "CorsConfig": {
+                "AccessControlAllowCredentials": False,
+                "AccessControlAllowOrigins": {"Quantity": 1, "Items": ["*"]},
+                "OriginOverride": True,
+            },
+            "SecurityHeadersConfig": {
+                "XSSProtection": {},
+                "ContentTypeOptions": {"Override": True},
+                "FrameOptions": {"FrameOption": "DENY", "Override": True},
+                "ReferrerPolicy": {"ReferrerPolicy": "strict-origin-when-cross-origin", "Override": True},
+                "ContentSecurityPolicy": {
+                    "ContentSecurityPolicy": "sandbox; default-src 'none'",
+                    "Override": True,
+                },
+                "StrictTransportSecurity": {
+                    "AccessControlMaxAgeSec": 31536000,
+                    "IncludeSubdomains": False,
+                    "Preload": False,
+                    "Override": True,
+                },
+            },
+        }
+        foreign_policy = {
+            "Name": "Managed-SimpleCORS",
+            "SecurityHeadersConfig": {},
+        }
+        config = {
+            "CacheBehaviors": {
+                "Items": [
+                    {
+                        "PathPattern": "media/*",
+                        "TargetOriginId": cloudfront_frontend.PUBLIC_MEDIA_ORIGIN_ID,
+                        "ResponseHeadersPolicyId": "pub-policy-1",
+                    },
+                    {
+                        "PathPattern": "media/site/hero/*",
+                        "TargetOriginId": cloudfront_frontend.PUBLIC_MEDIA_ORIGIN_ID,
+                        "ResponseHeadersPolicyId": "pub-policy-1",
+                    },
+                    {
+                        "PathPattern": "media/other/*",
+                        "TargetOriginId": cloudfront_frontend.PUBLIC_MEDIA_ORIGIN_ID,
+                        "ResponseHeadersPolicyId": "foreign-policy",
+                    },
+                ]
+            }
+        }
+        policies = {
+            "pub-policy-1": {"ETag": "etag-1", "ResponseHeadersPolicyConfig": legacy_policy},
+            "foreign-policy": {"ETag": "etag-f", "ResponseHeadersPolicyConfig": foreign_policy},
+        }
+
+        def fake_aws(arguments, *, profile=None):
+            self.assertEqual(arguments[:2], ["cloudfront", "get-response-headers-policy-config"])
+            return policies[arguments[-1]]
+
+        with patch.object(cloudfront_frontend, "aws_json", side_effect=fake_aws), patch.object(
+            cloudfront_frontend, "aws_with_json_file"
+        ) as update:
+            dry = cloudfront_frontend.ensure_public_media_response_policies(
+                config, apply=False, profile=None
+            )
+            self.assertEqual(
+                dry, {"IanPublicMedia-IanTruongPhotography-Media-Headers-prod": "update"}
+            )
+            update.assert_not_called()
+
+            applied = cloudfront_frontend.ensure_public_media_response_policies(
+                config, apply=True, profile=None
+            )
+            self.assertEqual(
+                applied, {"IanPublicMedia-IanTruongPhotography-Media-Headers-prod": "updated"}
+            )
+            update.assert_called_once()
+            arguments, payload = update.call_args.args
+            self.assertEqual(
+                arguments[:6],
+                [
+                    "cloudfront",
+                    "update-response-headers-policy",
+                    "--id",
+                    "pub-policy-1",
+                    "--if-match",
+                    "etag-1",
+                ],
+            )
+            hsts = payload["SecurityHeadersConfig"]["StrictTransportSecurity"]
+            self.assertEqual(hsts["AccessControlMaxAgeSec"], 31536000)
+            self.assertTrue(hsts["IncludeSubdomains"])
+            self.assertTrue(hsts["Preload"])
+            self.assertNotIn("XSSProtection", payload["SecurityHeadersConfig"])
+            self.assertEqual(payload["CorsConfig"], legacy_policy["CorsConfig"])
+            self.assertEqual(
+                payload["SecurityHeadersConfig"]["ContentSecurityPolicy"],
+                {"ContentSecurityPolicy": "sandbox; default-src 'none'", "Override": True},
+            )
+
+            # CloudFront echoes empty XSSProtection dicts back on read; updates stay idempotent.
+            policies["pub-policy-1"]["ResponseHeadersPolicyConfig"] = {
+                **payload,
+                "SecurityHeadersConfig": {**payload["SecurityHeadersConfig"], "XSSProtection": {}},
+            }
+            update.reset_mock()
+            unchanged = cloudfront_frontend.ensure_public_media_response_policies(
+                config, apply=True, profile=None
+            )
+            self.assertEqual(
+                unchanged, {"IanPublicMedia-IanTruongPhotography-Media-Headers-prod": "unchanged"}
+            )
+            update.assert_not_called()
+
+        # Also populates sandbox CSP if a public-media policy lacks one.
+        without_csp = cloudfront_frontend.hardened_public_media_response_policy(
+            {"Name": "IanPublicMedia-Test", "SecurityHeadersConfig": {}}
+        )
+        self.assertEqual(
+            without_csp["SecurityHeadersConfig"]["ContentSecurityPolicy"],
+            {"ContentSecurityPolicy": "sandbox; default-src 'none'", "Override": True},
+        )
+        self.assertEqual(
+            without_csp["SecurityHeadersConfig"]["StrictTransportSecurity"],
+            {"AccessControlMaxAgeSec": 31536000, "IncludeSubdomains": True, "Preload": True, "Override": True},
+        )
 
 
 if __name__ == "__main__":

@@ -69,6 +69,16 @@ browser (site origin)                    Cloudflare
   It reuses the class (rooms reach it with an internal `POST
   /internal/budget` that the router never forwards), so no new class,
   binding or migration is needed.
+- A second `MuseumRoom` instance that hosts no visitors, named `status`, is the
+  status desk behind "Live status" on the admin dashboard
+  (`multiplayer/src/statusDesk.js`). The onion server keeps one connection to
+  `/status/server` and reports every five minutes or when asked. The dashboard
+  reads it at `/status` after signing in with a Cognito ID token that must be
+  an administrator's, with two-factor sign-in. Its use, about a
+  hundred requests a day, comes out of the reserve below, not the ledger.
+  The gallery's own row opens `/room` from the administrator's browser and
+  sends one `ping` without a `hello`. The room answers with its head count and
+  tells no visitor.
 
 ### Limits and close codes
 
@@ -655,7 +665,7 @@ When it does not work out, a short status line says why:
 
 Wrangler is pinned in `multiplayer/package-lock.json` (currently 4.164.0) and
 always runs from `multiplayer/node_modules/.bin`, never `npx wrangler@latest`.
-`ws` is overridden to 8.23.0 because Miniflare's pinned 8.21.0 has a high
+`ws` is overridden to 8.23.4 because Miniflare's pinned 8.21.0 has a high
 severity advisory (GHSA-37g9-w4hg-h9qr). It is used only for local dev.
 Dependabot watches `/multiplayer` weekly.
 

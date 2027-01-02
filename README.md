@@ -9,9 +9,9 @@ Source code for [iantruongphotography.com](https://iantruongphotography.com): a 
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white)
-![Three.js](https://img.shields.io/badge/Three.js-r185-000000?logo=threedotjs&logoColor=white)
+![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=threedotjs&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![Node.js](https://img.shields.io/badge/Node.js-24_%7C_22-5FA04E?logo=nodedotjs&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-26_%7C_24-5FA04E?logo=nodedotjs&logoColor=white)
 ![AWS SAM](https://img.shields.io/badge/AWS-SAM_%7C_Lambda_%7C_CloudFront-FF9900?logo=amazonwebservices&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/CI%2FCD-GitHub_Actions_%2B_OIDC-2088FF?logo=githubactions&logoColor=white)
 ![Coverage](https://img.shields.io/badge/coverage_gate-80%25-success)
@@ -24,11 +24,11 @@ The frontend is a React single-page app served through CloudFront. The API is a 
 
 | | |
 |---|---|
-| 52 | Lambda functions in the main SAM stack (51 Python 3.12, plus a Node.js 22 image preview worker) |
+| 53 | Lambda functions in the main SAM stack (52 Python 3.12, plus a Node.js 24 image preview worker) |
 | 11 | DynamoDB tables |
-| 12 | SQS queues in the main SAM stack |
-| 2 | CloudFront distributions (app and API, media) |
-| ~290 | test files, with an 80% coverage minimum on frontend, backend, worker and ops code |
+| 11 | SQS queues in the main SAM stack |
+| 2 | CloudFront distributions (the site with its API and media, and the public Photo API) |
+| ~460 | test files, with an 80% coverage minimum on frontend, backend, worker and ops code |
 
 ## Screenshots
 
@@ -45,7 +45,7 @@ The frontend is a React single-page app served through CloudFront. The API is a 
       <p align="center"><sub><b>Album with progressive previews</b></sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/immersive-gallery.webp" width="100%" alt="3D museum hallway with a reception desk, chandeliers, framed album doorways and a red carpet">
+      <img src="docs/screenshots/immersive-gallery.webp" width="100%" alt="Start screen of the 3D gallery, with controls over a museum hall with a painted ceiling, tapestries and a red carpet">
       <p align="center"><sub><b>3D living museum</b> (react-three-fiber)</sub></p>
     </td>
   </tr>
@@ -80,6 +80,7 @@ The frontend is a React single-page app served through CloudFront. The API is a 
 - Explore section: a walkable 3D gallery (react-three-fiber), browsing by color, lens, exposure, time of day and season, and a "Guess the Settings" game
 - Search, a stats page with a shooting-day calendar, random and featured photos, and a TV slideshow mode with Chromecast support
 - Pictorem print ordering for eligible photographs and a contact form protected by Cloudflare Turnstile
+- Public [Photo API](https://iantruongphotography.com/apps/photo-api) for random or listed photos from the public galleries, and pages for my Mac, Windows and iPhone apps
 - Installable PWA, and link previews for public photo and video albums
 
 **Clients**
@@ -94,7 +95,7 @@ The frontend is a React single-page app served through CloudFront. The API is a 
 - Passkey sign-in (Face ID, Touch ID or a device PIN), with password plus authenticator code as the backup
 - Direct browser-to-S3 uploads, album management, gallery ordering, scheduled publishing and a Recently Deleted bin with automatic purge
 - Videos page hero reel generated server-side with ffmpeg
-- Dashboards for AWS cost (including per-album storage and bandwidth), analytics with Core Web Vitals, site health, and the audit log. GitHub Analytics covers the website, TruongCam, TruongNoiser, TruongScaler, TruongFlix, TruongCleaner, TruongPaper, TruongStream, TruongPhoto, and TruongSync individually and in an All repos view.
+- Dashboards for AWS cost (including per-album storage and bandwidth), analytics with Core Web Vitals, site health, and the audit log. GitHub Analytics covers the website and 17 apps, individually and in an All repos view.
 
 **Tools**
 
@@ -108,15 +109,15 @@ The [Miro architecture board](https://miro.com/app/board/uXjVEYlOMic=/) has thre
 
 - Browsers only connect to CloudFront. The app calls the API at `/api` on the same domain.
 - CloudFront adds a secret origin header to API requests. Every API Lambda checks it ([`front_door.py`](backend/functions/front_door.py)) and rejects requests without it. The default `execute-api` endpoint is disabled.
-- AWS WAF sits in front of both CloudFront distributions, with managed rule groups and per-IP rate limits on the API, the Explore endpoints and the media CDN.
+- AWS WAF sits in front of both CloudFront distributions, with managed rule groups, a per-IP rate limit on the whole site and another on signed downloads.
 - API Gateway validates the Cognito token on signed-in routes, and each handler checks album ownership or `Admins` group membership.
 - Password sign-in only works through the site's login handler: a Cognito pre-authentication trigger ([`cognito_gate.py`](backend/functions/cognito_gate.py)) rejects direct calls, so Turnstile and the login rate limits always apply. Passkeys are bound to the site's domain and need user verification.
 
 ### Media
 
 - Uploads go from the browser straight to S3 using presigned URLs.
-- Public previews and video are served by the media CloudFront distribution from a private S3 bucket.
-- Private originals are served with CloudFront signed cookies. S3 Block Public Access, origin access control and object visibility tags keep non-public files off the CDN.
+- Public previews and video are served under `/media` on the site domain, by CloudFront from a private S3 bucket.
+- Private originals are served with CloudFront signed cookies. S3 Block Public Access, origin access control and object visibility tags keep non-public files off CloudFront.
 
 ### Background jobs
 
@@ -125,7 +126,7 @@ The [Miro architecture board](https://miro.com/app/board/uXjVEYlOMic=/) has thre
 
 ### Monitoring and alerts
 
-- CloudWatch alarms that send email: server errors on the site, API or media CDN; background jobs in dead-letter queues; stale or failed backups; root account activity. AWS Budgets sends an email when actual or forecasted monthly spend goes over its limit.
+- CloudWatch alarms that send email: server errors on the site, API or media; background jobs in dead-letter queues; stale or failed backups; root account activity. AWS Budgets sends an email when actual or forecasted monthly spend goes over its limit.
 - CloudWatch retains diagnostic metrics and logs for investigation. The public Photo API emails when its hourly publisher stops working.
 - CloudTrail, AWS Config, GuardDuty, Security Hub and IAM Access Analyzer cover the account. AWS Backup takes daily backups of the albums and preview metadata DynamoDB tables and keeps them for 35 days. All DynamoDB tables have point-in-time recovery enabled.
 
@@ -139,7 +140,7 @@ The [Miro architecture board](https://miro.com/app/board/uXjVEYlOMic=/) has thre
 |---|---|
 | Frontend | React 19, React Router 8, Vite 7, Tailwind CSS 4, Three.js with react-three-fiber, Framer Motion, hls.js, blurhash, exifr, web-vitals |
 | In-browser imaging | LibRaw compiled to WebAssembly with Emscripten, Web Workers, IndexedDB |
-| Backend | Python 3.12 on Lambda (AWS SAM), boto3, PyJWT, Pillow, Google API client; Node.js 22 and Sharp for previews; ffmpeg for the hero reel |
+| Backend | Python 3.12 on Lambda (AWS SAM), boto3, PyJWT, Pillow, Google API client; Node.js 24 and Sharp for previews; ffmpeg for the hero reel |
 | AWS | API Gateway, Lambda, Cognito, DynamoDB, S3, CloudFront and CloudFront Functions, WAF, Route 53, ACM, SQS, EventBridge, MediaConvert, SSM Parameter Store, Secrets Manager, KMS |
 | Monitoring and security | CloudWatch, X-Ray, SNS, CloudTrail, AWS Config, GuardDuty, Security Hub, IAM Access Analyzer, AWS Backup, AWS Budgets |
 | Third-party services | Cloudflare Turnstile, Resend, Google Drive, GitHub API, Pictorem, Google Cast |

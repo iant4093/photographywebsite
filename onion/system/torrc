@@ -1,0 +1,11 @@
+# The onion site only. Nothing else uses Tor on this computer.
+SocksPort 0
+Log notice syslog
+
+# Visitors stay anonymous. The server does not hide where it is, because the
+# site is public under its owner's name, and that makes pages load faster.
+HiddenServiceNonAnonymousMode 1
+HiddenServiceSingleHopMode 1
+
+HiddenServiceDir /var/lib/tor/photography
+HiddenServicePort 80 127.0.0.1:8080

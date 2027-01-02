@@ -144,7 +144,9 @@ class DownloadTests(unittest.TestCase):
             "shareCode": "share-code-123",
         }
         event = {**self._event(), "pathParameters": {"shareCode": "share-code-123"}}
-        with patch.object(get_download_url, "get_album_record", return_value=unlisted):
+        with patch.object(get_download_url, "check_rate_limit", return_value=True), patch.object(
+            get_download_url, "get_album_record", return_value=unlisted
+        ):
             response = get_download_url.handler(event, None)
         self.assertEqual(response["statusCode"], 404)
 
@@ -270,6 +272,246 @@ class AbuseProtectionTests(unittest.TestCase):
             response = get_shared_album.handler(event, None)
         self.assertEqual(response["statusCode"], 403)
         query.assert_not_called()
+
+
+class ClientIpResolutionTests(unittest.TestCase):
+    def test_extracts_viewer_ip_from_cloudfront_header_formats(self):
+        cases = (
+            ({"CloudFront-Viewer-Address": "198.51.100.10:46532"}, "198.51.100.10"),
+            ({"cloudfront-viewer-address": "203.0.113.7:1"}, "203.0.113.7"),
+            ({"CLOUDFRONT-VIEWER-ADDRESS": "203.0.113.7:65535"}, "203.0.113.7"),
+            ({"CloudFront-Viewer-Address": "2001:db8::1:12345"}, "2001:db8::1"),
+            ({"CloudFront-Viewer-Address": "2001:db8::1:8080"}, "2001:db8::1"),
+            (
+                {"CloudFront-Viewer-Address": "2001:0db8:85a3:0000:0000:8a2e:0370:7334:46532"},
+                "2001:db8:85a3::8a2e:370:7334",
+            ),
+            ({"CloudFront-Viewer-Address": "[2001:db8::1]:12345"}, "2001:db8::1"),
+            ({"CloudFront-Viewer-Address": "[2001:0db8::0001]:443"}, "2001:db8::1"),
+            ({"CloudFront-Viewer-Address": "  198.51.100.42:8080  "}, "198.51.100.42"),
+            ({"CloudFront-Viewer-Address": "198.51.100.42"}, "198.51.100.42"),
+            ({"CloudFront-Viewer-Address": "2001:db8::1"}, "2001:db8::1"),
+            ({"CloudFront-Viewer-Address": "::1:443"}, "::1"),
+        )
+        for headers, expected in cases:
+            with self.subTest(headers=headers):
+                event = {
+                    "headers": headers,
+                    "requestContext": {"http": {"sourceIp": "192.0.2.99"}},
+                }
+                self.assertEqual(security_helpers.client_ip(event), expected)
+
+    def test_malformed_or_missing_viewer_address_falls_back_to_source_ip_or_unknown(self):
+        malformed = (
+            "",
+            "not-an-ip",
+            "198.51.100.10:0",
+            "198.51.100.10:65536",
+            "198.51.100.10:abc",
+            "198.51.100.10:80:80",
+            "[2001:db8::1]:0",
+            "[2001:db8::1]:99999",
+            "[2001:db8::1]:abc",
+            "[198.51.100.10]:443",
+            "[2001:db8::1",
+            "2001:db8::1:99999",
+            "2001:db8::1:0",
+            "fe80::1%eth0:1234",
+            "198.51.100.10:1234, 203.0.113.1:1234",
+            "198.51.100.10:1234\r\nX-Injected: 1",
+            None,
+            12345,
+        )
+        for bad in malformed:
+            with self.subTest(bad=bad):
+                event = {
+                    "headers": {"CloudFront-Viewer-Address": bad},
+                    "requestContext": {"http": {"sourceIp": "192.0.2.50"}},
+                }
+                self.assertEqual(security_helpers.client_ip(event), "192.0.2.50")
+
+        self.assertEqual(
+            security_helpers.client_ip({"requestContext": {"http": {"sourceIp": "192.0.2.55"}}}),
+            "192.0.2.55",
+        )
+        self.assertEqual(security_helpers.client_ip({}), "unknown")
+        self.assertEqual(security_helpers.client_ip(None), "unknown")
+
+    def test_all_ip_rate_limited_handlers_use_cloudfront_viewer_address(self):
+        import analytics
+        import complete_challenge
+        import create_zip
+        import login
+
+        viewer_headers = {"CloudFront-Viewer-Address": "198.51.100.77:54321"}
+        proxy_context = {"http": {"sourceIp": "192.0.2.250"}}
+
+        with patch.object(login, "check_rate_limit", return_value=True) as rate, patch.object(
+            login, "verify_turnstile", return_value=False
+        ) as turnstile:
+            login.handler({
+                "headers": viewer_headers,
+                "requestContext": proxy_context,
+                "body": json.dumps({
+                    "email": "user@example.com",
+                    "password": "Password123!",
+                    "turnstileToken": "token",
+                }),
+            }, None)
+        self.assertEqual(rate.call_args.args[0], "198.51.100.77")
+        self.assertEqual(turnstile.call_args.args[1], "198.51.100.77")
+
+        with patch.object(complete_challenge, "check_rate_limit", return_value=True) as rate, patch.object(
+            complete_challenge, "verify_turnstile", return_value=False
+        ) as turnstile:
+            complete_challenge.handler({
+                "headers": viewer_headers,
+                "requestContext": proxy_context,
+                "body": json.dumps({
+                    "email": "user@example.com",
+                    "session": "opaque-session-value",
+                    "challengeName": "SOFTWARE_TOKEN_MFA",
+                    "code": "123456",
+                    "turnstileToken": "token",
+                }),
+            }, None)
+        self.assertEqual(rate.call_args.args[0], "198.51.100.77")
+        self.assertEqual(turnstile.call_args.args[1], "198.51.100.77")
+
+        with patch.object(contact, "check_rate_limit", return_value=True) as rate, patch.object(
+            contact, "verify_turnstile", return_value=False
+        ) as turnstile:
+            contact.handler({
+                "headers": viewer_headers,
+                "requestContext": proxy_context,
+                "body": json.dumps({
+                    "name": "Visitor",
+                    "email": "user@example.com",
+                    "message": "Hello",
+                    "turnstileToken": "token",
+                }),
+            }, None)
+        self.assertEqual(rate.call_args.args[0], "198.51.100.77")
+        self.assertEqual(turnstile.call_args.args[1], "198.51.100.77")
+
+        with patch.object(get_shared_album, "check_rate_limit", return_value=True) as rate, patch.object(
+            get_shared_album, "verify_turnstile", return_value=False
+        ) as turnstile:
+            get_shared_album.handler({
+                "headers": {**viewer_headers, "X-Turnstile-Token": "token"},
+                "pathParameters": {"shareCode": "share-code-123"},
+                "requestContext": proxy_context,
+            }, None)
+        self.assertEqual(rate.call_args.args[0], "198.51.100.77")
+        self.assertEqual(turnstile.call_args.args[1], "198.51.100.77")
+
+        album = {
+            "albumId": ALBUM_ID,
+            "status": "active",
+            "visibility": "public",
+            "type": "photo",
+            "images": [{"rawKey": RAW_KEY}],
+        }
+        with patch.object(get_download_url, "get_album_record", return_value=album), patch.object(
+            get_download_url, "get_verified_claims", return_value=None
+        ), patch.object(get_download_url, "check_rate_limit", return_value=False) as rate:
+            get_download_url.handler({
+                "headers": viewer_headers,
+                "pathParameters": {"albumId": ALBUM_ID},
+                "body": json.dumps({"mediaId": MEDIA_ID}),
+                "requestContext": proxy_context,
+            }, None)
+        self.assertEqual(rate.call_args.args[0], f"198.51.100.77:{ALBUM_ID}")
+
+        with patch.object(create_zip, "get_album_record", return_value=album), patch.object(
+            create_zip, "get_verified_claims", return_value=None
+        ), patch.object(create_zip, "check_rate_limit", return_value=False) as rate:
+            create_zip.handler({
+                "headers": viewer_headers,
+                "pathParameters": {"albumId": ALBUM_ID},
+                "requestContext": proxy_context,
+            }, None)
+        self.assertEqual(rate.call_args.args[0], f"198.51.100.77:{ALBUM_ID}")
+
+        with patch.object(analytics, "check_rate_limit", return_value=False) as rate:
+            analytics.handler({
+                "headers": {**viewer_headers, "origin": os.environ["FRONTEND_URL"]},
+                "body": json.dumps({"events": [{"name": "page_view"}]}),
+                "requestContext": proxy_context,
+            }, None)
+        self.assertEqual(rate.call_args.args[0], "198.51.100.77")
+
+
+class SharedPreLookupThrottlingTests(unittest.TestCase):
+    def setUp(self):
+        from test_rate_limit_denial_cache import RateTable
+
+        security_helpers._denied_requests.clear()
+        self.addCleanup(security_helpers._denied_requests.clear)
+        self.table = RateTable()
+        self.now = 1000
+        self.enterContext(patch.object(security_helpers, "_get_rate_table", return_value=self.table))
+        self.enterContext(patch.object(security_helpers.time, "time", side_effect=lambda: self.now))
+        self.shared_album = {
+            "albumId": ALBUM_ID,
+            "status": "active",
+            "visibility": "unlisted",
+            "isShared": True,
+            "shareCode": "valid-share-code-123",
+            "type": "photo",
+            "title": "Shared Gallery",
+            "images": [{"rawKey": RAW_KEY}],
+        }
+
+    def test_legitimate_shared_downloads_succeed_repeatedly_while_invalid_probes_throttle_pre_lookup(self):
+        valid_event = {
+            "pathParameters": {"shareCode": "valid-share-code-123"},
+            "body": json.dumps({"mediaId": MEDIA_ID}),
+            "headers": {"CloudFront-Viewer-Address": "198.51.100.20:11111"},
+        }
+        with patch.object(get_download_url, "get_album_record", return_value=self.shared_album), patch.object(
+            get_download_url, "presigned_get_url", return_value="https://signed.example"
+        ):
+            for _ in range(25):
+                response = get_download_url.handler(valid_event, None)
+                self.assertEqual(response["statusCode"], 200)
+
+        probe_event = {
+            "pathParameters": {"shareCode": "missing-share-code-999"},
+            "body": json.dumps({"mediaId": MEDIA_ID}),
+            "headers": {"CloudFront-Viewer-Address": "198.51.100.21:22222"},
+        }
+        with patch.object(get_download_url, "get_album_record", return_value=None) as lookup:
+            statuses = [get_download_url.handler(probe_event, None)["statusCode"] for _ in range(25)]
+        self.assertEqual(statuses[:20], [404] * 20)
+        self.assertEqual(statuses[20:], [429] * 5)
+        # Once blocked at probe #21, subsequent probes never query DynamoDB.
+        self.assertEqual(lookup.call_count, 21)
+
+    def test_legitimate_shared_zip_polls_succeed_while_invalid_zip_probes_throttle_pre_lookup(self):
+        import create_zip
+
+        valid_event = {
+            "pathParameters": {"shareCode": "valid-share-code-123"},
+            "headers": {"CloudFront-Viewer-Address": "198.51.100.30:33333"},
+        }
+        zip_key, _ = create_zip.zip_keys(self.shared_album)
+        with patch.object(create_zip, "get_album_record", return_value=self.shared_album), patch.object(
+            create_zip, "_object_metadata", return_value={"Key": zip_key}
+        ), patch.object(create_zip, "presigned_get_url", return_value="https://signed.example/zip"):
+            for _ in range(30):
+                response = create_zip.handler(valid_event, None)
+                self.assertEqual(response["statusCode"], 200)
+
+        probe_event = {
+            "pathParameters": {"shareCode": "missing-share-code-888"},
+            "headers": {"CloudFront-Viewer-Address": "198.51.100.31:44444"},
+        }
+        with patch.object(create_zip, "get_album_record", return_value=None) as lookup:
+            statuses = [create_zip.handler(probe_event, None)["statusCode"] for _ in range(25)]
+        self.assertEqual(statuses[:20], [404] * 20)
+        self.assertEqual(statuses[20:], [429] * 5)
+        self.assertEqual(lookup.call_count, 21)
 
 
 if __name__ == "__main__":

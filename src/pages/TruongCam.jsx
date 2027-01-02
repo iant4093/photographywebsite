@@ -8,11 +8,11 @@ const DOWNLOAD = `${REPOSITORY}/releases/latest/download/TruongCam.ipa`
 const ASSETS = '/apps/truongcam'
 
 const features = [
-    'Bayer RAW (DNG) and JPEG capture, with physical lens selection.',
-    'Manual shutter speed, ISO, focus, and white balance.',
+    'Bayer RAW (DNG) and JPEG capture on every physical lens.',
+    'Manual shutter speed, ISO, focus, and white balance, with support for the Camera Control button.',
     'Histogram, grid, level, zebras, focus peaking, and focus loupe.',
-    'Timer, exposure and focus bracketing, and interval shooting.',
-    'A local photo library with original-file sharing and Recently Deleted.',
+    'Timer, burst, exposure and focus bracketing, and interval shooting.',
+    'A local photo library with original-file sharing, Save to Photos, and Recently Deleted.',
 ]
 const screens = [
     ['tools', 'Capture tools'],

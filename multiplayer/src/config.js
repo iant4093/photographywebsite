@@ -7,6 +7,11 @@ export const ROOM_NAME = 'main'
 // instead of hosting visitors (see budget.js). Reached only by rooms.
 export const LEDGER_NAME = 'budget'
 export const LEDGER_PATH = '/internal/budget'
+// The one MuseumRoom instance that is the status desk for the admin dashboard
+// (see statusDesk.js), and the paths of the dashboard and the onion server.
+export const STATUS_NAME = 'status'
+export const STATUS_PATH = '/status'
+export const STATUS_SERVER_PATH = '/status/server'
 // Set by a room on a resting refusal so the router can refuse the next
 // upgrades itself, without waking a Durable Object.
 export const RESTING_HEADER = 'x-museum-resting-until'

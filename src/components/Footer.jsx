@@ -1,4 +1,7 @@
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { isOnionAddress, ONION_ADDRESS } from '../utils/onionAddress'
+import { copyText } from '../utils/share'
 import './LegalPage.css'
 import './Footer.css'
 
@@ -18,7 +21,81 @@ function PolicyLinks() {
     )
 }
 
-function ContactLinks() {
+function OnionLink({ address }) {
+    const [open, setOpen] = useState(false)
+    const [status, setStatus] = useState('')
+    const wrapRef = useRef(null)
+    const triggerRef = useRef(null)
+    const resetRef = useRef(null)
+    const panelId = useId()
+
+    useEffect(() => () => window.clearTimeout(resetRef.current), [])
+
+    useEffect(() => {
+        if (!open) return undefined
+        const outside = (event) => {
+            if (!wrapRef.current?.contains(event.target)) setOpen(false)
+        }
+        const escape = (event) => {
+            if (event.key !== 'Escape') return
+            if (wrapRef.current?.contains(document.activeElement)) triggerRef.current?.focus()
+            setOpen(false)
+        }
+        document.addEventListener('pointerdown', outside)
+        document.addEventListener('focusin', outside)
+        document.addEventListener('keydown', escape)
+        return () => {
+            document.removeEventListener('pointerdown', outside)
+            document.removeEventListener('focusin', outside)
+            document.removeEventListener('keydown', escape)
+        }
+    }, [open])
+
+    const handleCopy = async () => {
+        window.clearTimeout(resetRef.current)
+        try {
+            await copyText(`http://${address}`)
+            setStatus('Copied')
+        } catch {
+            setStatus('Couldn’t copy')
+        }
+        resetRef.current = window.setTimeout(() => setStatus(''), 2200)
+    }
+
+    return (
+        <span ref={wrapRef} className="linen-closing-onion">
+            <button
+                ref={triggerRef}
+                type="button"
+                className="linen-closing-onion-trigger"
+                aria-expanded={open}
+                aria-controls={open ? panelId : undefined}
+                onClick={() => setOpen((value) => !value)}
+            >
+                <svg fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 4.5C11.4 7.4 4.5 9 4.5 14.3c0 4 3.3 6.4 7.5 6.4s7.5-2.4 7.5-6.4C19.5 9 12.6 7.4 12 4.5Z" />
+                    <path d="M12 8.8c-2.3 1.9-3.5 3.5-3.5 5.7 0 2.5 1.4 4.7 3.5 6.2 2.1-1.5 3.5-3.7 3.5-6.2 0-2.2-1.2-3.8-3.5-5.7Z" />
+                    <path d="M12 4.5c0-1.4-.7-2.3-1.8-2.9M12 4.5c0-1.4.7-2.3 1.8-2.9M12 20.7v2" />
+                </svg>
+                Onion
+            </button>
+            {open ? (
+                <div id={panelId} role="group" aria-label="Onion address" className="linen-closing-onion-panel">
+                    <p>Opens in Tor Browser</p>
+                    <code>{address}</code>
+                    <div>
+                        <button type="button" onClick={handleCopy}>
+                            <span role="status">{status || 'Copy'}</span>
+                        </button>
+                        <a href={`http://${address}`} rel="noopener noreferrer">Open</a>
+                    </div>
+                </div>
+            ) : null}
+        </span>
+    )
+}
+
+function ContactLinks({ onion }) {
     return (
         <nav className="linen-closing-contact" aria-label="Contact and social links">
             <Link to="/contact">
@@ -40,11 +117,12 @@ function ContactLinks() {
                 </svg>
                 Source Code
             </a>
+            {isOnionAddress(onion) ? <OnionLink address={onion} /> : null}
         </nav>
     )
 }
 
-function Footer({ editorial = true }) {
+function Footer({ editorial = true, onion = ONION_ADDRESS }) {
     const year = new Date().getFullYear()
 
     return (
@@ -76,7 +154,7 @@ function Footer({ editorial = true }) {
                         {editorial ? `© ${year} — Photography archive` : `© ${year} Ian Truong`}
                     </p>
                     <PolicyLinks />
-                    <ContactLinks />
+                    <ContactLinks onion={onion} />
                 </div>
             </div>
         </footer>

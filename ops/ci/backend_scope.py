@@ -24,7 +24,8 @@ from ops.ci.release_guard import require_stack_invariants  # noqa: E402
 SHA = re.compile(r"[0-9a-f]{40}")
 # Paths that never change the SAM application. multiplayer/ is the separately
 # deployed Cloudflare Worker, released by its own job with its own identity.
-FRONTEND_ROOTS = {"src", "public", "tests", "multiplayer"}
+# onion/ runs on its own server, which installs it by itself.
+FRONTEND_ROOTS = {"src", "public", "tests", "multiplayer", "onion"}
 FRONTEND_FILES = {"index.html", "print.html", "package.json", "package-lock.json",
                   "vite.config.js", "eslint.config.js", "vitest.config.js"}
 TEST_ROOTS = ("backend/tests/", "ops/tests/")
@@ -32,7 +33,8 @@ TEST_ROOTS = ("backend/tests/", "ops/tests/")
 # Release controls live in ops/ci/; the public smoke imports this one tool.
 OPS_RELEASE_FILES = {"ops/public_catalog_load_test.py"}
 # Checked by CI or the weekly audit, never by the backend deployment.
-OPS_CI_FILES = {"ops/ci/artifact_budgets.json", "ops/ci/audit_stacks.json", "ops/ci/frontend_edge_contract.json"}
+OPS_CI_FILES = {"ops/ci/artifact_budgets.json", "ops/ci/audit_stacks.json", "ops/ci/frontend_edge_contract.json",
+                ".github/workflows/onion.yml"}
 
 
 def skips_backend(path):

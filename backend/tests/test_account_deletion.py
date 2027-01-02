@@ -30,7 +30,7 @@ class AccountDeletionTests(unittest.TestCase):
         self.stack.enter_context(patch('delete_album.request_public_api_invalidation', return_value=True))
         self.stack.enter_context(patch('delete_album.request_random_photo_pool_refresh', return_value=True))
         self.audit = self.stack.enter_context(patch.object(cleanup_work, 'emit_audit_event', return_value=True))
-        self.event = {'requestContext':{'authorizer':{'jwt':{'claims':{'sub':OTHER,'cognito:groups':['Admins']}}}}}
+        self.event = {'requestContext':{'authorizer':{'jwt':{'claims':{'sub':OTHER,'cognito:groups':['Admins'],'admin_mfa':'enabled'}}}}}
 
     def begin(self):
         return user_deletion.begin(self.table, SUB, 'stable-username', self.record['ownerEmail'], self.event)

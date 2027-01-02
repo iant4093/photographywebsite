@@ -2,7 +2,7 @@ import { useLayoutEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import useNavSections from '../hooks/useNavSections'
 import { EXPLORE_MODULES } from '../utils/exploreModules'
-import { APP_MODULES } from '../utils/appModules'
+import { APP_CATEGORIES } from '../utils/appModules'
 import NavDropdown from './NavDropdown'
 import './NavDropdowns.css'
 
@@ -111,19 +111,26 @@ export default function NavDropdowns({ pathname, photoActive, videoActive, explo
                     <span>Apps</span>
                     <Link to="/apps">All apps →</Link>
                 </div>
-                <ul className="linen-nav-dropdown-list linen-nav-dropdown-list--apps">
-                    {APP_MODULES.map(module => {
-                        const current = pathname === module.path
-                        return (
-                            <li key={module.id}>
-                                <Link to={module.path} className={current ? 'is-active' : undefined} aria-current={current ? 'page' : undefined}>
-                                    <span>{module.title}</span>
-                                    <small>{module.summary}</small>
-                                </Link>
-                            </li>
-                        )
-                    })}
-                </ul>
+                <div className="linen-nav-dropdown-categories">
+                    {APP_CATEGORIES.map(category => (
+                        <div key={category.id} role="group" aria-labelledby={`nav-apps-${category.id}`}>
+                            <p id={`nav-apps-${category.id}`} className="linen-nav-dropdown-category">{category.title}</p>
+                            <ul className="linen-nav-dropdown-list linen-nav-dropdown-list--apps">
+                                {category.modules.map(module => {
+                                    const current = pathname === module.path
+                                    return (
+                                        <li key={module.id}>
+                                            <Link to={module.path} className={current ? 'is-active' : undefined} aria-current={current ? 'page' : undefined}>
+                                                <span>{module.title}</span>
+                                                <small>{module.summary}</small>
+                                            </Link>
+                                        </li>
+                                    )
+                                })}
+                            </ul>
+                        </div>
+                    ))}
+                </div>
             </NavDropdown>
         </>
     )

@@ -5,7 +5,7 @@ import os
 from audit_helpers import emit_audit_event
 from email_helpers import send_email
 from response_helpers import error_response, internal_error, json_response
-from security_helpers import check_rate_limit, sanitize_text, verify_turnstile
+from security_helpers import check_rate_limit, client_ip, sanitize_text, verify_turnstile
 from validation_helpers import ValidationError, parse_json_body, require_string, validate_email
 
 
@@ -22,7 +22,7 @@ def handler(event, context):
         email = validate_email(body.get("email"))
         message = require_string(body.get("message"), "message", maximum=5000)
         token = require_string(body.get("turnstileToken"), "turnstileToken", maximum=4096)
-        ip = ((event or {}).get("requestContext", {}).get("http", {}).get("sourceIp") or "unknown")
+        ip = client_ip(event)
 
         # The quota is a cheap table write; spend it before the Cloudflare
         # round-trip so floods are rejected without verification.

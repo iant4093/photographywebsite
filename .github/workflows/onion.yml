@@ -1,0 +1,103 @@
+name: Onion site
+
+# The onion server installs the newest push to main that passes this workflow.
+# GitHub holds no login for that server. See onion/onion_site/update.py.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'onion/**'
+      - '.github/workflows/onion.yml'
+      - 'public/apps/**'
+      - 'public/images/heroes/**'
+      - 'public/favicon.svg'
+      - 'src/utils/appModules.js'
+      - 'src/utils/exploreModules.js'
+      - 'src/utils/exposure.js'
+      - 'src/utils/onionAddress.js'
+      - 'src/pages/*.css'
+      - 'src/pages/Apps.jsx'
+      - 'src/pages/DesktopApp.jsx'
+      - 'src/pages/PhotoApp.jsx'
+      - 'src/pages/TruongCam.jsx'
+      - 'src/pages/Explore.jsx'
+      - 'src/components/*.css'
+      - 'src/components/LegalPage.jsx'
+      - 'src/index.css'
+      - 'src/linen.css'
+      - 'src/dark-theme.css'
+      - 'backend/functions/explore_index.py'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'onion/**'
+      - '.github/workflows/onion.yml'
+      - 'public/apps/**'
+      - 'public/images/heroes/**'
+      - 'public/favicon.svg'
+      - 'src/utils/appModules.js'
+      - 'src/utils/exploreModules.js'
+      - 'src/utils/exposure.js'
+      - 'src/utils/onionAddress.js'
+      - 'src/pages/*.css'
+      - 'src/pages/Apps.jsx'
+      - 'src/pages/DesktopApp.jsx'
+      - 'src/pages/PhotoApp.jsx'
+      - 'src/pages/TruongCam.jsx'
+      - 'src/pages/Explore.jsx'
+      - 'src/components/*.css'
+      - 'src/components/LegalPage.jsx'
+      - 'src/index.css'
+      - 'src/linen.css'
+      - 'src/dark-theme.css'
+      - 'backend/functions/explore_index.py'
+
+permissions: {}
+
+concurrency:
+  group: onion-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    name: Onion site tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg
+      - name: Check the scripts
+        run: shellcheck onion/oracle/*.sh onion/system/setup.sh onion/system/onion onion/tests/server_check.sh
+      - name: Test copying, hidden data, limits, pages, downloads and updates
+        working-directory: onion
+        run: /usr/bin/python3 -m unittest discover -s tests -t . -v
+
+  server:
+    name: Onion server settings and pages (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The real server has an Arm processor. The other one has Firefox, for the pictures.
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Run the real server settings against a stand-in site
+        run: onion/tests/server_check.sh "$RUNNER_TEMP/pages"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: onion-pages-${{ matrix.runner }}
+          path: ${{ runner.temp }}/pages
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -7,6 +7,7 @@ import ManageUsers from '../pages/ManageUsers'
 import NotFound from '../pages/NotFound'
 import Privacy from '../pages/Privacy'
 import Footer from './Footer'
+import { isOnionAddress, ONION_ADDRESS } from '../utils/onionAddress'
 import ProtectedRoute from './ProtectedRoute'
 import SkeletonGrid from './SkeletonGrid'
 import RouteScrollRestoration from './RouteScrollRestoration'
@@ -64,6 +65,52 @@ describe('small presentational and routing components', () => {
     expect(screen.getByText(`© ${new Date().getFullYear()} Ian Truong`)).toBeInTheDocument()
     expect(container.querySelector('.linen-footer-identity')).not.toBeInTheDocument()
     expect(container.querySelector('.linen-footer-mark')).not.toBeInTheDocument()
+  })
+
+  it('shows no onion address until there is a real one', () => {
+    const { container, rerender } = routed(<Footer />)
+    expect(ONION_ADDRESS === '' || isOnionAddress(ONION_ADDRESS)).toBe(true)
+    for (const address of ['', 'soon.onion', `${'a'.repeat(56)}.onion.example.com`]) {
+      rerender(<MemoryRouter><Footer onion={address} /></MemoryRouter>)
+      expect(container.querySelector('.linen-closing-onion')).not.toBeInTheDocument()
+    }
+  })
+
+  it('opens the onion address from a plain link after the source code', async () => {
+    const address = `${'sample'.repeat(9)}ab.onion`
+    const writeText = vi.fn().mockResolvedValueOnce().mockRejectedValueOnce(new Error('blocked'))
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    routed(<Footer onion={address} />)
+    const trigger = screen.getByRole('button', { name: 'Onion' })
+    const source = screen.getByRole('link', { name: 'Source Code' })
+    expect(source.compareDocumentPosition(trigger)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText(address)).not.toBeInTheDocument()
+
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText(address)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', `http://${address}`)
+    const copy = screen.getByRole('button', { name: 'Copy' })
+    fireEvent.pointerDown(copy)
+    fireEvent.click(copy)
+    expect(await screen.findByText('Copied')).toBeInTheDocument()
+    expect(writeText).toHaveBeenCalledWith(`http://${address}`)
+    fireEvent.click(copy)
+    expect(await screen.findByText('Couldn’t copy')).toBeInTheDocument()
+
+    copy.focus()
+    fireEvent.keyDown(copy, { key: 'Escape' })
+    expect(screen.queryByText(address)).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+
+    for (const leave of [() => fireEvent.pointerDown(document.body), () => source.focus(), () => fireEvent.click(trigger)]) {
+      fireEvent.click(trigger)
+      expect(screen.getByText(address)).toBeInTheDocument()
+      act(leave)
+      expect(screen.queryByText(address)).not.toBeInTheDocument()
+    }
+    delete navigator.clipboard
   })
 
   it('renders static navigation pages and the clients page', () => {
