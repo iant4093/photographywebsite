@@ -1,6 +1,6 @@
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import test_support  # noqa: F401 -- initialize the offline AWS environment
 with patch.dict(os.environ, {"PREVIEW_METADATA_TABLE": "previews-test"}):

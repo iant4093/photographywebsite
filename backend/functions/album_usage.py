@@ -16,8 +16,6 @@ import re
 
 import boto3
 
-from media_access import approved_legacy_prefix
-
 
 logger = logging.getLogger("photography_api.album_usage")
 
@@ -30,6 +28,7 @@ LOG_LAG_DAYS = 2
 TOP_ALBUMS = 25
 ALBUM_PATH = re.compile(r"^/(?:albums|public-previews)/([^/]+)/")
 ALBUM_KEY = re.compile(r"^albums/([^/]+)/")
+LEGACY_PREFIX = re.compile(r"^albums/([a-z0-9][a-z0-9._-]*)/$")
 OTHER = "other"
 ALBUM_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
@@ -175,9 +174,9 @@ def album_labels():
                 "visibility": item.get("visibility") if item.get("visibility") in {"public", "private", "unlisted"} else "unlisted",
                 "deleted": bool(item.get("trashedAt")),
             }
-            legacy = approved_legacy_prefix(item)
+            legacy = LEGACY_PREFIX.match(str(item.get("legacyS3Prefix") or ""))
             if legacy:
-                folders[legacy.split("/")[1]] = item["albumId"]
+                folders[legacy.group(1)] = item["albumId"]
         if not page.get("LastEvaluatedKey"):
             return labels, folders
         scan["ExclusiveStartKey"] = page["LastEvaluatedKey"]
