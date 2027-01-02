@@ -69,6 +69,16 @@ it('carries a displayed photo through the handoff, without marking another photo
     expect(screen.getByRole('dialog', { name: 'Loaded viewer' })).toHaveTextContent('Photo loading')
 })
 
+it('hands a photo that failed to the full viewer, which can ask for it again', async () => {
+    const onMediaError = vi.fn()
+    render(<ExplorerPhotoLightbox {...props} onMediaError={onMediaError} />)
+    await act(async () => resolveViewer(Viewer))
+    expect(screen.queryByRole('dialog', { name: 'Loaded viewer' })).not.toBeInTheDocument()
+    fireEvent.error(screen.getByRole('img', { name: 'One' }))
+    expect(onMediaError).toHaveBeenCalledOnce()
+    expect(await screen.findByRole('dialog', { name: 'Loaded viewer' })).toHaveTextContent('Photo loading')
+})
+
 it('keeps photos usable after a chunk error and lets the visitor retry the controls', async () => {
     render(<ExplorerPhotoLightbox {...props} />)
     await act(async () => rejectViewer(new Error('Network unavailable')))

@@ -3,24 +3,12 @@ import { observeRetainedImage } from '../utils/imageRetention'
 import { imagePlaceholder } from '../utils/imagePlaceholder'
 import { captureImageSnapshot, releaseImageSnapshot, touchImageSnapshot } from '../utils/imageSnapshot'
 import { isImageReady, markImageReady } from '../utils/imageReadiness'
+import { cacheBustedSource, isPrivateMediaSource } from '../utils/imageRetry'
 
 // Signed-cookie media keeps the same URL when the API reissues its cookies, so
 // an image that failed while a cookie was expired would never reload. Retry a
 // bounded number of times with a query the edge cache policy ignores.
 const PRIVATE_MEDIA_RETRY_DELAYS_MS = [1500, 4000, 8000]
-
-function isPrivateMediaSource(value) {
-    try {
-        const url = new URL(value, window.location.href)
-        return url.origin === window.location.origin && url.pathname.startsWith('/private-media/')
-    } catch {
-        return false
-    }
-}
-
-function cacheBustedSource(src, attempt) {
-    return attempt > 0 ? `${src}${src.includes('?') ? '&' : '?'}r=${attempt}` : src
-}
 
 export default function ProgressiveImage({
     src,

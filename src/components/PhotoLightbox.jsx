@@ -12,6 +12,7 @@ import LightboxShareButton from './LightboxShareButton'
 import LightboxPrintLink from './LightboxPrintLink'
 import useContainedImageSizes from '../hooks/useContainedImageSizes'
 import usePhotoPreview from '../hooks/usePhotoPreview'
+import usePhotoRetry from '../hooks/usePhotoRetry'
 import useMediaQuery from '../hooks/useMediaQuery'
 import PhotoZoomFrame from './PhotoZoomFrame'
 import PhotoLightboxNavigation from './PhotoLightboxNavigation'
@@ -107,6 +108,7 @@ function PhotoLightbox({
     const { ready, outgoing: outgoingImage, fading, setPreview } = usePhotoPreview(activeId,
         initialImageReady && activeImage ? { id: activeId, image: activeImage, rawUrl: activeRawUrl, previewSrcSet } : null)
     const loadedImageId = ready?.id
+    const photoRetry = usePhotoRetry(activeId)
     const [comparison, setComparison] = useState(() => ({
         ...freshComparison(activeId),
         requested: initialComparisonRequested,
@@ -232,7 +234,9 @@ function PhotoLightbox({
     const handlePreviewError = (event) => {
         const dialog = motionOrigin?.kind === 'photo' && event.currentTarget.closest('.linen-photo-lightbox[data-lightbox-awaiting]')
         if (dialog) settleLightboxEntrance(dialog)
-        onMediaError?.(event)
+        // The first failure may be an expired link, which the page can renew.
+        if (photoRetry.firstAttempt) onMediaError?.(event)
+        photoRetry.report()
     }
     const handleFullImageLoad = (event) => {
         const url = event.currentTarget.currentSrc || event.currentTarget.src
@@ -244,6 +248,7 @@ function PhotoLightbox({
                 previewSrcSet,
             }
 
+            photoRetry.settle()
             markImageReady(url)
             setPreview(current => current.id === activeId ? { ...current, ready } : current)
         }, handlePreviewError)
@@ -368,6 +373,18 @@ function PhotoLightbox({
             >
                 <div className="linen-lightbox-media-stage flex-1 min-h-0 flex items-center justify-center w-full relative">
                     {motionOrigin?.kind === 'photo' && <p role="status" className="linen-lightbox-photo-wait absolute text-sm text-white">Loading photo…</p>}
+                    {activeImage && photoRetry.failed && loadedImageId !== activeId && !showingBefore && (
+                        <div className="absolute z-40 px-6 text-center text-white">
+                            <p role="alert" className="text-sm">Photo could not be loaded.</p>
+                            <button
+                                type="button"
+                                onClick={photoRetry.tryAgain}
+                                className="mt-5 border border-white/50 px-5 py-2 text-xs uppercase tracking-[0.16em] text-white transition-colors hover:bg-white hover:text-charcoal"
+                            >
+                                Try again
+                            </button>
+                        </div>
+                    )}
                     {activeImage ? (
                         <div
                             ref={containerRef}
@@ -394,14 +411,15 @@ function PhotoLightbox({
                                 />
                             )}
                             <PhotoZoomFrame
-                                key={`preview-${activeId}`}
+                                key={`preview-${activeId}-${photoRetry.repeat}`}
                                 bounds={bounds}
                                 loaded={loadedImageId === activeId}
                                 visible={!showingBefore}
-                                src={activeRawUrl}
+                                src={photoRetry.sourceFor(activeRawUrl)}
                                 fullResolutionSrc={activeImage.downloadUrl}
                                 fetchPriority="high"
-                                srcSet={previewSrcSet || undefined}
+                                // One missing size must not stop the photo's main file.
+                                srcSet={(photoRetry.repeat === 0 && previewSrcSet) || undefined}
                                 sizes={sizesFor(activeImage)}
                                 alt={photoDescription(activeImage, ariaLabel, index, images.length)}
                                 aria-hidden={showingBefore || undefined}

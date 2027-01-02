@@ -380,6 +380,65 @@ describe('PhotoLightbox', () => {
     expect(onMediaError).toHaveBeenCalledOnce()
   })
 
+  it('asks for a failed photo twice more, then says so and lets the visitor try again', () => {
+    vi.useFakeTimers()
+    try {
+      const onMediaError = vi.fn()
+      const photo = () => screen.getByAltText(/^Photograph \d/)
+      render(<PhotoLightbox images={[landscape, portrait]} index={0} ariaLabel="Viewer" onClose={vi.fn()} onMediaError={onMediaError} />)
+      const first = photo()
+      fireEvent.error(first)
+      act(() => vi.advanceTimersByTime(1500))
+      const second = photo()
+      expect(second).not.toBe(first)
+      fireEvent.error(second)
+      act(() => vi.advanceTimersByTime(4000))
+      const third = photo()
+      expect(third).not.toBe(second)
+      expect(screen.queryByRole('alert')).toBeNull()
+      fireEvent.error(third)
+      expect(screen.getByRole('alert')).toHaveTextContent('Photo could not be loaded.')
+      expect(onMediaError).toHaveBeenCalledOnce()
+      expect(photo()).toHaveAttribute('src', landscape.url)
+      act(() => vi.advanceTimersByTime(60_000))
+      expect(photo()).toBe(third)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(photo()).not.toBe(third)
+      fireEvent.load(photo())
+      expect(photo()).toHaveClass('is-loaded')
+      act(() => vi.advanceTimersByTime(60_000))
+      expect(photo()).toHaveClass('is-loaded')
+    } finally { vi.useRealTimers() }
+  })
+
+  it('asks again when the connection returns and starts clean on another photo', () => {
+    vi.useFakeTimers()
+    try {
+      const props = { images: [landscape, portrait], ariaLabel: 'Viewer', onClose: vi.fn() }
+      const photo = () => screen.getByAltText(/^Photograph \d/)
+      const fail = () => {
+        for (const delay of [1500, 4000, 0]) {
+          fireEvent.error(photo())
+          act(() => vi.advanceTimersByTime(delay))
+        }
+      }
+      const { rerender } = render(<PhotoLightbox {...props} index={0} />)
+      fail()
+      expect(screen.getByRole('alert')).toBeInTheDocument()
+      act(() => window.dispatchEvent(new Event('online')))
+      expect(screen.queryByRole('alert')).toBeNull()
+
+      fireEvent.error(photo())
+      rerender(<PhotoLightbox {...props} index={1} />)
+      const next = photo()
+      act(() => vi.advanceTimersByTime(10_000))
+      expect(photo()).toBe(next)
+      expect(screen.queryByRole('alert')).toBeNull()
+    } finally { vi.useRealTimers() }
+  })
+
   it('offers an external print link only in a public viewer', () => {
     const { rerender } = render(
       <PhotoLightbox
