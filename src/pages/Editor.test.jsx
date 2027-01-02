@@ -333,6 +333,26 @@ describe('Photo Editor page', () => {
         expect(screen.queryByText(/could not|failed/i)).not.toBeInTheDocument()
     })
 
+    it('makes an undo step when a slider moves, not when it is only touched', async () => {
+        const { container } = render(<Editor />)
+        await userEvent.upload(container.querySelector('input[type="file"]'), new File(['jpeg'], 'undo.jpg', { type: 'image/jpeg' }))
+        await screen.findByText('undo')
+        const contrast = screen.getByRole('slider', { name: 'Contrast' })
+        const undo = screen.getByRole('button', { name: 'Undo' })
+        fireEvent.pointerDown(contrast, { pointerId: 12 })
+        fireEvent.pointerUp(contrast, { pointerId: 12 })
+        expect(undo).toBeDisabled()
+
+        fireEvent.pointerDown(contrast, { pointerId: 13 })
+        fireEvent.change(contrast, { target: { value: '20' } })
+        fireEvent.change(contrast, { target: { value: '30' } })
+        fireEvent.pointerUp(contrast, { pointerId: 13 })
+        expect(contrast).toHaveValue('30')
+        fireEvent.click(undo)
+        expect(contrast).toHaveValue('0')
+        expect(undo).toBeDisabled()
+    })
+
     it('uses a smaller live preview while dragging and settles at full working quality', async () => {
         const largePhoto = { ...decodedPhoto, width: 2400, height: 1600 }
         mocks.decodeStandardFile.mockResolvedValueOnce(largePhoto)

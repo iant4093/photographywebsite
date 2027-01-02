@@ -140,6 +140,13 @@ describe('GPU live preview renderer', () => {
         expect(gl.deleteVertexArray).toHaveBeenCalledOnce()
     })
 
+    it('keeps the same tonal range as the saved file', () => {
+        const gl = fakeWebGl()
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((type) => type === 'webgl2' ? gl : null)
+        new LivePreviewRenderer().render(source, { ...freshAdjustments(), highlights: -100, shadows: 100 })
+        expect(gl.uniform4f).toHaveBeenCalledWith(expect.anything(), 0, 0, expect.closeTo(-82), expect.closeTo(82))
+    })
+
     it('falls back cleanly when WebGL is unavailable or shader setup fails', () => {
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
         expect(createLivePreviewRenderer()).toBeNull()

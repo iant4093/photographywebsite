@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ADJUSTMENT_BOUNDS, calculateHistogram, freshAdjustments, prewarmSpatialCache, processImagePixels, sanitizeAdjustments, sanitizeGeometry } from './adjustments'
+import { ADJUSTMENT_BOUNDS, calculateHistogram, freshAdjustments, keepTonalRange, prewarmSpatialCache, processImagePixels, sanitizeAdjustments, sanitizeGeometry } from './adjustments'
 import { BUILT_IN_PRESETS } from './presets'
 
 describe('browser editor adjustments', () => {
@@ -57,6 +57,22 @@ describe('browser editor adjustments', () => {
             expect(values.every((value, index) => value >= Math.max(...values.slice(0, index + 1)) - (others ? 3 : 0))).toBe(true)
             expect(values[0]).toBeGreaterThan(darkest)
         }
+    })
+
+    it('keeps black and white apart when the light sliders are pulled to opposite ends', () => {
+        const greys = Array.from({ length: 256 }, (_, value) => value)
+        const pixels = new Uint8ClampedArray(greys.flatMap((value) => [value, value, value, 255]))
+        for (const light of [
+            { highlights: -100, shadows: 100 },
+            { highlights: -100, shadows: 100, whites: -50, blacks: 50 },
+            { highlights: -100, shadows: 100, whites: -100, blacks: 100 },
+        ]) {
+            const output = processImagePixels(pixels, 256, 1, { ...freshAdjustments(), ...light })
+            expect(output[255 * 4] - output[0]).toBeGreaterThan(40)
+        }
+        // Everything milder, and every film look, comes out as it is set.
+        const mild = { ...freshAdjustments(), highlights: -80, shadows: 80 }
+        for (const settings of [mild, ...Object.values(BUILT_IN_PRESETS)]) expect(keepTonalRange(settings)).toBe(settings)
     })
 
     it('copies untouched pixels exactly and reports bounded processing progress', () => {

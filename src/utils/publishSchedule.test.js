@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-    defaultPublishValue, formatPublishAt, localDateTimeValue, publishAtIso, publishScheduleError, timeZoneName,
+    defaultPublishValue, earliestPublishValue, formatPublishAt, localDateTimeValue, publishAtIso, publishScheduleError, timeZoneName,
 } from './publishSchedule'
 
 describe('publish schedule helpers', () => {
@@ -21,6 +21,15 @@ describe('publish schedule helpers', () => {
         expect(defaultPublishValue(new Date(2026, 9, 5, 14, 0))).toBe('2026-10-05T15:00')
         expect(defaultPublishValue(new Date(2026, 9, 5, 23, 50))).toBe('2026-10-06T01:00')
         expect(defaultPublishValue()).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+    })
+
+    it('counts the five-minute steps from a five-minute mark', () => {
+        for (let minute = 0; minute < 60; minute += 1) {
+            const earliest = earliestPublishValue(new Date(2026, 9, 5, 14, minute, 30))
+            expect(Number(earliest.slice(-2)) % 5).toBe(0)
+            expect(new Date(2026, 9, 5, 14, minute) - new Date(earliest)).toBeLessThan(5 * 60 * 1000)
+        }
+        expect(earliestPublishValue()).toMatch(/[05]$/)
     })
 
     it('explains unusable times', () => {

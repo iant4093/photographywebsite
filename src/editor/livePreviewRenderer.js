@@ -1,4 +1,4 @@
-import { COLOR_CHANNELS, curveLookup, sanitizeAdjustments } from './adjustments'
+import { COLOR_CHANNELS, curveLookup, keepTonalRange, sanitizeAdjustments } from './adjustments'
 
 const VERTEX_SHADER = `#version 300 es
 layout(location = 0) in vec2 a_position;
@@ -357,7 +357,7 @@ export class LivePreviewRenderer {
     }
 
     render(source, candidate, clipping = false) {
-        const settings = sanitizeAdjustments(candidate)
+        const settings = keepTonalRange(sanitizeAdjustments(candidate))
         this.setSource(source)
         const gl = this.gl
         if (gl.isContextLost()) throw new Error('The graphics preview context was lost.')

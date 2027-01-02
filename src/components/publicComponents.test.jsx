@@ -673,6 +673,19 @@ describe('VideoPlayer', () => {
 
     selectChoice(control, 'auto')
     expect(video.src).toBe('https://x.test/v2/movie.m3u8')
+    fireEvent.loadedMetadata(video)
+
+    // After the end, a new quality waits at the start and keeps the speed.
+    Object.defineProperty(video, 'ended', { configurable: true, value: true })
+    Object.defineProperty(video, 'paused', { configurable: true, value: true })
+    video.playbackRate = 1.5
+    HTMLMediaElement.prototype.play.mockClear()
+    selectChoice(control, 'https://x.test/v2/movie_1080p.m3u8')
+    video.playbackRate = 1
+    fireEvent.loadedMetadata(video)
+    expect(video.currentTime).toBe(0)
+    expect(video.playbackRate).toBe(1.5)
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled()
   })
 
   it('does nothing without any playable URL', () => {

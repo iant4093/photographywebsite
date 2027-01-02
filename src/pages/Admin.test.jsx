@@ -343,6 +343,7 @@ describe('Admin photo upload', () => {
     fireEvent.click(audience('Scheduled'))
     const when = screen.getByLabelText('Publish on')
     expect(when).toHaveAttribute('step', '300')
+    expect(when.min).toMatch(/[05]$/)
     fireEvent.change(when, { target: { value: '2020-01-01T09:00' } })
     populate(container, [new File(['one'], 'one.jpg', { type: 'image/jpeg' })])
     fireEvent.submit(container.querySelector('form'))

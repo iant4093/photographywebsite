@@ -117,11 +117,14 @@ export default function VideoPlayer({ videoInfo, autoplay = true, controls = tru
                 const select = (value) => {
                     if (disposed) return
                     const resume = !video.paused
-                    const time = video.currentTime
+                    // After the end, playing starts over; the last moment would only end again.
+                    const time = video.ended ? 0 : video.currentTime
+                    const rate = video.playbackRate
                     restoreTime = () => {
                         video.removeEventListener('loadedmetadata', restoreTime)
                         restoreTime = null
                         try { video.currentTime = time } catch { /* unseekable until data arrives */ }
+                        video.playbackRate = rate
                         if (resume) video.play().catch(() => {})
                     }
                     video.addEventListener('loadedmetadata', restoreTime)
