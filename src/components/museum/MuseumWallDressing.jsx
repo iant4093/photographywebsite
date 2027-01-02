@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_HALL_SIGHT } from '../../utils/museumHallReach'
 import { museumEaselPrint } from '../../utils/museumExhibits'
@@ -9,6 +8,7 @@ import MuseumOculi from './MuseumOculi'
 import { MuseumFrieze } from './MuseumAtmosphere'
 import { DAMASK_WASH_MATERIAL, DYED_WASH_MATERIALS, WASH_MATERIAL } from './museumLampWash'
 import { createMuseumTapestryGeometry, museumTapestryMaterial } from './museumTapestry'
+import { useWorldFrame } from './useWorldFrame'
 
 const QUAD = new THREE.PlaneGeometry(1, 1)
 const UP = new THREE.Vector3(0, 1, 0)
@@ -18,7 +18,7 @@ const easelPrints = displays => (displays ?? NONE).filter(({ kind }) => kind ===
 function Tapestries({ hangings, prints, sight = null }) {
     const { geometry, show } = useMemo(() => createMuseumTapestryGeometry(hangings, prints), [hangings, prints])
     useEffect(() => () => geometry.dispose(), [geometry])
-    useFrame(({ camera }) => { sight?.look(camera); show(camera.position, false, sight) })
+    useWorldFrame(({ camera }) => { sight?.look(camera); show(camera.position, false, sight) })
     return <mesh name="museum-tapestries" geometry={geometry} material={museumTapestryMaterial()} receiveShadow />
 }
 

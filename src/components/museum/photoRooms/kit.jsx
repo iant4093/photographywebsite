@@ -9,6 +9,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { ALBUM_HANG_HEIGHT } from '../../../utils/museumAlbumWing'
 import { onMuseumKitRenderer } from './kitRenderer'
+import { museumTouch } from '../../../utils/museumLayers'
 import { paintingRipple } from '../../../utils/museumPaintingRipple'
 import { fitPlate } from './signFit'
 import { museumStandsStill } from '../../../utils/museumStill'
@@ -42,8 +43,8 @@ float kitFbm(vec3 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 5; i++)
 const textures = new Map()
 
 // A texture painted once on a canvas (stone, tarmac, panels, signs) and kept
-// for the session. `draw(context, size, random)` paints it; the canvas stays
-// on `texture.userData.canvas`.
+// for the session. `draw(context, size, random)` paints it; what it was painted
+// on can be had from `texture.userData.canvas`.
 //
 // Drawing only records commands: the canvas is rasterised when it is first
 // read, which for a big blurred texture takes 100 ms or more. So the pixels
@@ -94,6 +95,7 @@ export function paintedTexture(key, size, draw, { repeat = [1, 1], color = true,
         void createImageBitmap(canvas, { imageOrientation: 'flipY' }).then(bitmap => {
             texture.image = bitmap
             texture.flipY = false
+            letGoOfCanvas(texture, canvas, bitmap)
         }, () => {
             texture.image = canvas
         }).then(() => {
@@ -102,7 +104,7 @@ export function paintedTexture(key, size, draw, { repeat = [1, 1], color = true,
         })
     }
     Object.assign(texture.userData, { paint, size })
-    Object.defineProperty(texture.userData, 'canvas', { get() { paint(); return canvas } })
+    Object.defineProperty(texture.userData, 'canvas', { configurable: true, get() { paint(); return canvas } })
     if (atOnce || museumStandsStill()) paint()
     else whenStill(paint)
     texture.needsUpdate = true
@@ -112,6 +114,25 @@ export function paintedTexture(key, size, draw, { repeat = [1, 1], color = true,
     if (color) texture.colorSpace = THREE.SRGBColorSpace
     textures.set(id, texture)
     return texture
+}
+
+// Once the picture has its pixels the canvas is only the same ones again, and a
+// phone has room for so many canvases and no more: a few rooms' worth reached it.
+// Whoever paints something else from it gets a fresh one, painted from the picture.
+function letGoOfCanvas(texture, canvas, bitmap) {
+    const { width, height } = canvas
+    canvas.width = canvas.height = 0
+    Object.defineProperty(texture.userData, 'canvas', { configurable: true, get: () => {
+        const again = document.createElement('canvas')
+        again.width = width
+        again.height = height
+        const context = again.getContext('2d')
+        // (It lies upside down, as the graphics card wants it.)
+        context.setTransform(1, 0, 0, -1, 0, height)
+        context.drawImage(bitmap, 0, 0)
+        context.resetTransform()
+        return again
+    } })
 }
 
 // Surface relief for a painted texture: a normal map from its brightness
@@ -130,6 +151,15 @@ let reliefCompiled = Promise.resolve()
 export function setKitRenderer(renderer) {
     if (kitRenderer === renderer) return
     kitRenderer = renderer
+    // (Reliefs drawn by the one before went with it: whoever left the gallery and came
+    // back, or lost the graphics side as phones do, found rooms that shone like tin.
+    // They are drawn again when asked for.)
+    reliefs.clear()
+    if (!renderer) {
+        // Left: a phone has no room to keep it all for a next time.
+        if (museumTouch()) textures.clear()
+        return
+    }
     // Link the two relief programs in the background, before any map needs them.
     const scene = new THREE.Scene()
     for (const material of reliefMaterials) {
@@ -278,6 +308,7 @@ export function blurredLayer(context, size, blur, draw) {
     context.filter = `blur(${blur}px)`
     for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) context.drawImage(layer, dx, dy)
     context.restore()
+    layer.width = layer.height = 0
 }
 
 // Speckled, blotchy noise for stone, gravel, snow, sand and bark.

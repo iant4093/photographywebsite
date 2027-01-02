@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useWorldFrame } from './useWorldFrame'
 
 // Instanced things of which only some are drawn, and those further off in a
 // plainer version: `near()` gives the meshes with every instance written in
@@ -18,7 +18,7 @@ export function useMuseumCrowd({ near, far = null, places, owners = null, made, 
         state.current = { sides: new Int8Array(places.length).fill(-1), sets: near().map((mesh, index) => (mesh ? keep(mesh, plain[index], owners?.[index]) : null)).filter(Boolean) }
         // eslint-disable-next-line react-hooks/exhaustive-deps -- always the same meshes; `made` says when what is in them changes.
     }, [made, wanted])
-    useFrame(({ camera }) => {
+    useWorldFrame(({ camera }) => {
         if (!wanted || !state.current.sides) return
         const { sides, sets } = state.current
         sight?.look(camera)

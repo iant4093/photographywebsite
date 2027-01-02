@@ -14,6 +14,8 @@ export function layeredIndex(geometry, spans, reach) {
     const index = new THREE.BufferAttribute(new Uint32Array(spans.reduce((sum, span) => sum + Math.max(...[span.near, span.far].map(lengthOf)), 0)), 1)
     geometry.setIndex(index)
     let tidied = 0
+    // (Distances are compared squared: some hundred of these, in every frame.)
+    const within = (span, x, z, far) => (span.x - x) ** 2 + (span.z - z) ** 2 < far * far
     const show = ({ x, z }, first = false, sight = null) => {
         let changed = first
         const tidy = sight && performance.now() - tidied > 500
@@ -23,9 +25,8 @@ export function layeredIndex(geometry, spans, reach) {
                 const lost = sight.hides(span)
                 if (lost !== Boolean(span.lost) && (!lost || tidy)) { span.lost = lost; changed = true }
             }
-            const away = Math.hypot(span.x - x, span.z - z)
-            const close = away < reach + (span.close ? 2 : 0)
-            const tiny = Boolean(span.speck) && away > (museumTouch() ? 18 : 26) - (span.tiny ? 2 : 0)
+            const close = within(span, x, z, reach + (span.close ? 2 : 0))
+            const tiny = Boolean(span.speck) && !within(span, x, z, (museumTouch() ? 18 : 26) - (span.tiny ? 2 : 0))
             if (tiny !== Boolean(span.tiny)) { span.tiny = tiny; changed = true }
             if (close !== Boolean(span.close)) { span.close = close; changed = true }
         }
@@ -40,6 +41,9 @@ export function layeredIndex(geometry, spans, reach) {
             count += length
         }
         geometry.setDrawRange(0, count)
+        // (Only what is drawn goes to the card.)
+        index.clearUpdateRanges()
+        index.addUpdateRange(0, count)
         index.needsUpdate = true
     }
     show({ x: Infinity, z: 0 }, true)
