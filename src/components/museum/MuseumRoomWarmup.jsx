@@ -34,7 +34,8 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
     // The visitors' stand-ins, whose programs last as long as the room does.
     const visitors = useRef(null)
     useEffect(() => {
-        if (!room || !active) return undefined
+        // (One they have been in is ready, all of it.)
+        if (!room || !active || museumPhotoRoomWarmup.ready.has(room)) return undefined
         let cancelled = false
         let timer = 0
         museumTaken('rehearsal', true)

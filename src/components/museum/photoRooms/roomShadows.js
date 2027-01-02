@@ -16,6 +16,9 @@ const SHADOW_LAYER = 2
 
 // The room's sun, aimed at the middle of the floor. Made while rendering: a
 // room rehearsed out of sight runs no effects, and a shadow decides its shaders.
+// It lets go of its shadow map as it is taken out of the room, which a room only
+// put out of sight after a visit does not do: an effect would be cleaned up then
+// as well, and whoever stepped back in saw the shadows come a few frames late.
 export function createRoomSun(theme, shadows) {
     const { light, width, length } = theme
     const sun = new THREE.DirectionalLight(light.sun, light.sunIntensity)
@@ -40,6 +43,10 @@ export function createRoomSun(theme, shadows) {
     for (const x of [-width / 2 - MARGIN, width / 2 + MARGIN]) for (const z of [MARGIN, -length - MARGIN]) for (const y of [0, 3]) {
         box.expandByPoint(corner.set(x, y, z).applyMatrix4(view))
     }
+    sun.addEventListener('removed', () => {
+        shadow.map?.dispose()
+        shadow.map = null
+    })
     const { camera } = shadow
     camera.left = box.min.x
     camera.right = box.max.x

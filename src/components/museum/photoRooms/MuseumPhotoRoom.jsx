@@ -189,7 +189,6 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         const run = cast ? createRoomShadows(light) : null
         return { sun: light, shadows: run, shadowData: { prepareShadows: run?.prepare ?? null, warmShadows: run?.warm ?? null, gallery: scene } }
     }, [theme, touchMode, scene])
-    useLayoutEffect(() => () => { sun.shadow?.map?.dispose(); if (sun.shadow) sun.shadow.map = null }, [sun])
     useFrame((_, delta) => {
         if (!room.current || !shadows) return
         if (visible) shadows.update(gl, room.current, delta)

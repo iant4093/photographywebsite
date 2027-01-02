@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { MUSEUM_PHOTO_THEMES } from '../../../utils/museumPhotoRooms'
 import { createRoomShadows, createRoomSun, markRoomShadows } from './roomShadows'
@@ -40,6 +40,24 @@ describe('photo room shadows', () => {
         scene.updateMatrixWorld(true)
         expect(markRoomShadows(scene).map(object => object.name)).toEqual(['crate'])
         expect(scene.children.map(object => object.receiveShadow)).toEqual([true, true, true, false])
+    })
+
+    it('keeps its map while the room is only out of sight, and lets go of it with the room', () => {
+        const sun = createRoomSun(MUSEUM_PHOTO_THEMES.find(theme => theme.id === 'zen'), true)
+        const shadows = createRoomShadows(sun)
+        const scene = new THREE.Scene()
+        scene.add(sun, mesh('rock', [0, 0.5, 0]))
+        scene.updateMatrixWorld(true)
+        const map = { dispose: vi.fn() }
+        const gl = { ...renderer(), render() { if (sun.shadow.needsUpdate) sun.shadow.map ??= map } }
+        while (shadows.warm(gl, scene) !== true);
+        scene.visible = false
+        shadows.hide()
+        scene.visible = true
+        shadows.update(gl, scene, 0.016)
+        expect([sun.shadow.map, map.dispose.mock.calls.length]).toEqual([map, 0])
+        scene.remove(sun)
+        expect([sun.shadow.map, map.dispose.mock.calls.length]).toEqual([null, 1])
     })
 
     it('draws the map once, then again without whatever moved', () => {
