@@ -221,15 +221,22 @@ class CloudFrontFrontDoorTests(unittest.TestCase):
         self.assertEqual(stats["PathPattern"], "/api/public/stats")
         self.assertEqual(stats["CachePolicyId"], "stats-cache")
 
-    def test_only_the_uncached_api_sees_which_compression_a_browser_reads(self) -> None:
-        private = cloudfront_frontend.api_origin_request_policy_config(SETTINGS, public=False)["HeadersConfig"]["Headers"]
-        self.assertIn("Accept-Encoding", private["Items"])
-        # CloudFront allows ten forwarded headers in one policy.
-        self.assertLessEqual(private["Quantity"], 10)
-        self.assertEqual(
-            cloudfront_frontend.api_origin_request_policy_config(SETTINGS, public=True)["HeadersConfig"],
-            {"HeaderBehavior": "none"},
-        )
+    def test_forwarded_headers_are_ones_cloudfront_accepts(self) -> None:
+        for public in (False, True):
+            config = cloudfront_frontend.api_origin_request_policy_config(SETTINGS, public=public)["HeadersConfig"]
+            items = config.get("Headers", {}).get("Items", [])
+            # CloudFront answers InvalidArgument to Accept-Encoding here, and
+            # allows ten headers in one policy.
+            self.assertNotIn("accept-encoding", {name.lower() for name in items})
+            self.assertLessEqual(len(items), 10)
+
+    def test_path_patterns_are_ones_cloudfront_accepts(self) -> None:
+        patterns = [value for name, value in SETTINGS.items() if name.endswith("_path_pattern")]
+        patterns += SETTINGS["social_path_patterns"]
+        patterns += BASELINE["static_path_patterns"] + BASELINE["immutable_path_patterns"]
+        self.assertEqual(len(patterns), len({pattern.lstrip("/") for pattern in patterns}))
+        for pattern in patterns:
+            self.assertRegex(pattern, r"""^[A-Za-z0-9_.*$/~"'@:+&?-]{1,255}$""")
 
     def test_origin_upsert_is_exact_and_rejects_id_reuse(self) -> None:
         runtime_value = secrets.token_urlsafe(48)
