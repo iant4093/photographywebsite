@@ -188,9 +188,11 @@ files get `public,max-age=300,must-revalidate`, and the HTML entrypoints get
 CloudFront does not follow that metadata everywhere. The default behavior (the
 SPA shell and other unhashed root files) has a one-day minimum TTL, and the
 `/album/*` and `/video/*` social documents, which embed the shell's hashed asset
-names, are cached for up to an hour. Any changed file therefore triggers one
-invalidation of `/*`. That path also clears the public API and private-media
-edge caches on the same distribution.
+names, are cached for up to an hour. Any changed file therefore invalidates the
+shell, those documents and the public API, plus the folder of every changed file
+whose name stays the same between releases (`/apps/*`, `/images/*`,
+`/assets/museum/*`, and so on). Photos under `/media` on the same distribution
+keep their cached copies. A file in an unknown folder clears `/*` instead.
 
 The published manifest (`_deployment/frontend-manifest.json`) advances only
 after the invalidation waiter succeeds, so an interrupted deployment repeats

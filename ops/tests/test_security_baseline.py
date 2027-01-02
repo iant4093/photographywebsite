@@ -152,7 +152,8 @@ class AccountSecurityBaselineTests(unittest.TestCase):
 
 class FrontendStaticCachingTests(unittest.TestCase):
     def test_heroes_use_bounded_shared_cache_not_immutable_html_policy(self):
-        self.assertIn("images/heroes/*", FRONTEND_BASELINE["static_path_patterns"])
+        self.assertEqual(FRONTEND_BASELINE["static_path_patterns"],
+                         ["images/heroes/*", "apps/*.webp", "apps/*.png", "favicon.svg"])
         self.assertIn("max-age=86400", FRONTEND_BASELINE["static_cache_control"])
         self.assertNotIn("immutable", FRONTEND_BASELINE["static_cache_control"])
         self.assertEqual(FRONTEND_BASELINE["immutable_path_patterns"], ["assets/*"])
