@@ -104,6 +104,11 @@ describe('custom video controls', () => {
         fireEvent.keyDown(seek, { key: 'ArrowRight' })
         fireEvent.keyDown(screen.getByRole('combobox'), { key: ' ' })
         expect(parentKey).not.toHaveBeenCalled()
+        // On a button the arrows still reach the viewer, which changes the video.
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Play video' }), { key: ' ' })
+        expect(parentKey).not.toHaveBeenCalled()
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Play video' }), { key: 'ArrowRight' })
+        expect(parentKey).toHaveBeenCalledOnce()
         act(() => {
             Object.defineProperty(video, 'duration', { configurable: true, value: Infinity })
             video.dispatchEvent(new Event('emptied'))

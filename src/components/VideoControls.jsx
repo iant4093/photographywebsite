@@ -81,7 +81,9 @@ export default function VideoControls({ videoRef, playerRef, captionKey = '', qu
 
     return (
         <div className="site-video-controls" onKeyDown={event => {
-            if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(event.key)) event.stopPropagation()
+            // Arrows move a slider or a menu. On the buttons they still change the video.
+            if (event.key === ' ' || (event.key.startsWith('Arrow')
+                && event.target.closest('input, [role="combobox"], [role="listbox"], [role="option"]'))) event.stopPropagation()
         }}>
             <label className="site-video-seek"
                 onPointerMove={event => {
@@ -115,7 +117,7 @@ export default function VideoControls({ videoRef, playerRef, captionKey = '', qu
                 })()}
             </label>
             <div className="site-video-control-row">
-                <button type="button" onClick={togglePlay} aria-label={media.paused ? 'Play video' : 'Pause video'}>
+                <button type="button" onClick={togglePlay} data-lightbox-initial-focus aria-label={media.paused ? 'Play video' : 'Pause video'}>
                     {media.paused
                         ? <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 3 11 7-11 7Z" /></svg>
                         : <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h4v14H5zm7 0h4v14h-4z" /></svg>}
