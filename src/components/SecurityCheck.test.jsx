@@ -31,3 +31,15 @@ it('stays out of sight unless Cloudflare asks the visitor to click', async () =>
   await act(async () => expect(await ref.current.run(request)).toBe('ok'))
   expect(request).toHaveBeenCalledWith('token')
 })
+
+it('stands over an open photo when a renewal needs a click', () => {
+  const { container, unmount } = render(<SecurityCheck ref={createRef()} action="shared_album" floating />)
+  expect(container).toBeEmptyDOMElement()
+  act(() => widget.props.onBeforeInteractive())
+  const check = screen.getByRole('status').parentElement
+  expect(check.parentElement).toBe(document.body)
+  expect(check).toHaveAttribute('data-above-lightbox')
+  expect(check).toHaveClass('z-[1100]')
+  unmount()
+  expect(screen.queryByRole('status')).toBeNull()
+})

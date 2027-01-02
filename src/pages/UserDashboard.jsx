@@ -5,6 +5,7 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } fr
 import { useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../context/auth'
 import { fetchAlbumsFiltered, fetchAlbum, requestAlbumMediaDownload, requestAlbumZip } from '../utils/api'
+import { combineSignals } from '../utils/combineSignals'
 import PrivateAlbumCatalog from '../components/PrivateAlbumCatalog'
 import SkeletonGrid from '../components/SkeletonGrid'
 import { saveVerticalScroll } from '../utils/scroll'
@@ -129,7 +130,7 @@ function UserDashboard() {
         if (!album) return []
         const scope = selectedImageScopeRef.current
         if (!scope || scope.albumId !== album.albumId || scope.controller.signal.aborted) return []
-        const signal = refreshSignal ? AbortSignal.any([refreshSignal, scope.controller.signal]) : scope.controller.signal
+        const { signal, dispose } = combineSignals(refreshSignal, scope.controller.signal)
         if (!background) setLoadingImages(true)
         try {
             const token = await getIdToken()
@@ -151,6 +152,7 @@ function UserDashboard() {
             }
             throw err
         } finally {
+            dispose()
             if (!background && !signal.aborted) setLoadingImages(false)
         }
     }, [getIdToken])

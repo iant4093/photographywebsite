@@ -225,6 +225,15 @@ describe('Photo Editor page', () => {
 
         fireEvent.click(container.querySelector('.editor-canvas-transform'))
         await waitFor(() => expect(screen.getByRole('button', { name: '100%' })).toHaveClass('is-active'))
+        // Chrome sends the click to the stage, which captured the pointer.
+        const stage = container.querySelector('.editor-stage')
+        fireEvent.click(stage)
+        expect(screen.getByRole('button', { name: '100%' })).toHaveClass('is-active')
+        fireEvent.pointerDown(container.querySelector('.editor-canvas-transform'))
+        fireEvent.pointerUp(stage)
+        fireEvent.click(stage)
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Fit' })).toHaveClass('is-active'))
+        fireEvent.click(container.querySelector('.editor-canvas-transform'))
 
         fireEvent.change(screen.getByRole('spinbutton', { name: 'Exposure value' }), { target: { value: '1.2' } })
         expect(screen.getByRole('spinbutton', { name: 'Exposure value' })).toHaveValue(1.2)

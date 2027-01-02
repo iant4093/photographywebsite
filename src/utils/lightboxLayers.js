@@ -17,6 +17,8 @@ function isolateTopLayer() {
     const top = layers.at(-1)?.dialog
     if (!top) return
     for (const element of document.body.children) {
+        // A security check the visitor must answer stays usable over a photo.
+        if (element.hasAttribute('data-above-lightbox')) continue
         if (!backgrounds.has(element)) backgrounds.set(element, {
             hidden: element.getAttribute('aria-hidden'), inert: element.hasAttribute('inert'),
         })

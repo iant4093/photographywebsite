@@ -521,10 +521,13 @@ export function processImagePixels(input, width, height, candidate, { clipping =
             const originalLuma = red * 0.2126 + green * 0.7152 + blue * 0.0722
             const normalizedLuma = originalLuma / 255
             const shadowMask = (1 - normalizedLuma) ** 2
-            const highlightMask = normalizedLuma ** 2
+            // Past this point a strong pull would darken brighter tones below
+            // dimmer ones, so the curve levels off at its peak instead.
+            const highlightPeak = settings.highlights < 0 ? Math.min(normalizedLuma, -102 / settings.highlights) : normalizedLuma
+            const highlightMask = highlightPeak ** 2
             const shadowLift = settings.shadows * shadowMask * 1.25 + settings.blacks * (1 - normalizedLuma) * 0.65
             const highlightLift = settings.highlights * highlightMask * 1.25 + settings.whites * normalizedLuma * 0.65
-            const tonalLift = shadowLift + highlightLift
+            const tonalLift = shadowLift + highlightLift - (normalizedLuma - highlightPeak) * 255
             red += tonalLift
             green += tonalLift
             blue += tonalLift

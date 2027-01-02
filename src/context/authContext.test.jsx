@@ -483,6 +483,28 @@ describe('AuthProvider', () => {
     expect(apiCache.clearCatalogSnapshots).toHaveBeenCalled()
   })
 
+  it('shows the visitor as signed out once Cognito refuses to renew an old sign-in', async () => {
+    const { account } = storedUser('first@example.com')
+    // Like the library, which deletes the saved sign-in it was refused for.
+    const refused = (callback) => { localStorage.clear(); callback(new Error('expired'), null) }
+    account.getSession.mockImplementationOnce(refused)
+    const reopened = mount()
+    expect(screen.getByTestId('state')).toHaveTextContent('loading')
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('ready||viewer|out'))
+    reopened.unmount()
+
+    storedUser('first@example.com')
+    mount()
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('first@example.com|viewer|signed'))
+    cognito.currentUser.getSession.mockImplementationOnce((callback) => callback(new Error('offline'), null))
+    fireEvent.click(screen.getByRole('button', { name: 'token' }))
+    await waitFor(() => expect(screen.getByTestId('result')).not.toBeEmptyDOMElement())
+    expect(screen.getByTestId('state')).toHaveTextContent('signed')
+    cognito.currentUser.getSession.mockImplementationOnce(refused)
+    fireEvent.click(screen.getByRole('button', { name: 'token' }))
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('ready||viewer|out'))
+  })
+
   it('switches accounts across tabs, ignores unrelated storage, and does not recheck MFA on token refresh', async () => {
     const { prefix, account } = storedUser('admin@example.com', ['Admins'])
     mount()

@@ -482,6 +482,31 @@ describe('VideoPlayer', () => {
     expect(second).toHaveBeenCalledOnce()
   })
 
+  it('starts a refused protected video again once its access is renewed, and a broken one never', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably')
+    const onMediaError = vi.fn()
+    const now = vi.spyOn(Date, 'now')
+    const info = (expiresAt) => ({ url: 'https://x.test/raw.mp4', hlsUrl: 'https://x.test/hls.m3u8', mediaExpiresAt: expiresAt })
+    const start = 1_800_000_000
+    now.mockReturnValue((start + 700) * 1000)
+    const { container, rerender } = render(<VideoPlayer videoInfo={info(start + 600)} onMediaError={onMediaError} />)
+    const video = container.querySelector('video')
+    const fail = async () => {
+      fireEvent.error(video)
+      await waitFor(() => expect(video.src).toBe('https://x.test/raw.mp4'))
+      fireEvent.error(video)
+    }
+    await fail()
+    expect(onMediaError).toHaveBeenCalledOnce()
+    rerender(<VideoPlayer videoInfo={info(start + 1300)} onMediaError={onMediaError} />)
+    expect(video.src).toBe('https://x.test/hls.m3u8')
+
+    await fail()
+    rerender(<VideoPlayer videoInfo={info(start + 1900)} onMediaError={onMediaError} />)
+    expect(video.src).toBe('https://x.test/raw.mp4')
+    now.mockRestore()
+  })
+
   it('uses native HLS and falls back to raw after an HLS error', async () => {
     vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably')
     const { container } = render(<VideoPlayer videoInfo={{ url: 'https://x.test/raw.mp4', hlsUrl: 'https://x.test/hls.m3u8' }} />)

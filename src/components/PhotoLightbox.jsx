@@ -418,8 +418,7 @@ function PhotoLightbox({
                                 src={photoRetry.sourceFor(activeRawUrl)}
                                 fullResolutionSrc={activeImage.downloadUrl}
                                 fetchPriority="high"
-                                // One missing size must not stop the photo's main file.
-                                srcSet={(photoRetry.repeat === 0 && previewSrcSet) || undefined}
+                                srcSet={photoRetry.srcSetFor(previewSrcSet)}
                                 sizes={sizesFor(activeImage)}
                                 alt={photoDescription(activeImage, ariaLabel, index, images.length)}
                                 aria-hidden={showingBefore || undefined}
