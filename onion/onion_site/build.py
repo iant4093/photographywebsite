@@ -526,7 +526,7 @@ class Site:
             '<p class="mt-6 text-sm leading-relaxed text-warm-gray text-center">For a privacy or photo-removal request, please include the relevant page or photograph, and keep passwords and payment details out of your message.</p></div>'), current="/contact")
         self.page("/about", "Privacy on this onion site", (
             '<article class="legal-page max-w-3xl mx-auto px-6 pt-page md:pt-page pb-20 text-charcoal-light"><h1 class="font-serif text-4xl md:text-5xl font-semibold text-charcoal mb-6">Privacy on this onion site</h1><div class="legal-copy">'
-            '<section><p>This is a view-only edition of Ian Truong Photography, made for Tor Browser. It has the same public albums, videos and downloads, and it works with JavaScript off.</p></section>'
+            '<section><p>This is a view-only edition of Ian Truong Photography, made for Tor Browser. It has the same public albums and videos, and it works with JavaScript off. Downloads are web size unless marked full quality, and some full-quality files open on the normal site.</p></section>'
             '<section><h2>What it knows about you</h2><p>There are no accounts, trackers or visit logs here, and nothing loads from another site. Tor means this server can’t see who you are.</p>'
             '<p>One cookie exists, and only if you use the dark mode switch. It says “light” or “dark” and nothing else. Closing Tor Browser deletes it.</p>'
             '<p>With JavaScript on, Guess the Settings keeps your score in the open tab, and only there.</p></section>'
