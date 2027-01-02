@@ -9,7 +9,6 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { ALBUM_HANG_HEIGHT } from '../../../utils/museumAlbumWing'
 import { onMuseumKitRenderer } from './kitRenderer'
-import { museumTouch } from '../../../utils/museumLayers'
 import { paintingRipple } from '../../../utils/museumPaintingRipple'
 import { fitPlate } from './signFit'
 
@@ -100,7 +99,7 @@ export function paintedTexture(key, size, draw, { repeat = [1, 1], color = true,
 function letGoOfCanvas(texture, canvas, bitmap) {
     const { width, height } = canvas
     canvas.width = canvas.height = 0
-    Object.defineProperty(texture.userData, 'canvas', { configurable: true, get: () => {
+    Object.defineProperty(texture.userData, 'canvas', { configurable: true, enumerable: false, get: () => {
         const again = document.createElement('canvas')
         again.width = width
         again.height = height
@@ -129,15 +128,7 @@ let reliefCompiled = Promise.resolve()
 export function setKitRenderer(renderer) {
     if (kitRenderer === renderer) return
     kitRenderer = renderer
-    // (Reliefs drawn by the one before went with it: whoever left the gallery and came
-    // back, or lost the graphics side as phones do, found rooms that shone like tin.
-    // They are drawn again when asked for.)
-    reliefs.clear()
-    if (!renderer) {
-        // Left: a phone has no room to keep it all for a next time.
-        if (museumTouch()) textures.clear()
-        return
-    }
+    if (!renderer) return
     // Link the two relief programs in the background, before any map needs them.
     const scene = new THREE.Scene()
     for (const material of reliefMaterials) {
@@ -150,7 +141,12 @@ export function setKitRenderer(renderer) {
     renderer.setRenderTarget(reliefCompileTarget)
     reliefCompiled = renderer.compileAsync?.(scene, reliefCamera).catch(() => {}) ?? Promise.resolve()
     renderer.setRenderTarget(previous)
+    // What the one before had drawn went with it: whoever left the gallery and came back,
+    // or lost the graphics side as phones do, found rooms that shone like tin. Drawn again
+    // into the same pictures, which some materials keep for good.
+    prebuildWhenIdle([...reliefs.values()].map(relief => () => drawnHere(relief)))
 }
+const drawnHere = relief => { if (kitRenderer && relief.by !== kitRenderer) relief.draw() }
 
 const RELIEF_VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
 const RELIEF_FRAGMENT = /* glsl */`
@@ -195,33 +191,34 @@ const reliefs = new Map()
 export function reliefMaps(texture, { strength = 2.2, roughness = [0.95, 0.6], invert = false } = {}) {
     const one = typeof roughness === 'number'
     const id = `${texture.uuid}:${strength}:${roughness}:${invert}`
-    if (reliefs.has(id)) return reliefs.get(id)
-    const renderer = kitRenderer
-    if (!renderer) return { roughness: one ? roughness : (roughness[0] + roughness[1]) / 2 }
+    if (reliefs.has(id)) {
+        drawnHere(reliefs.get(id))
+        return reliefs.get(id).maps
+    }
+    const flatRoughness = one ? roughness : (roughness[0] + roughness[1]) / 2
+    if (!kitRenderer) return { roughness: flatRoughness }
     const size = Math.min(512, texture.userData.size ?? texture.image?.width ?? 512)
-    const target = clear => {
+    const flats = [[0.5, 0.5, 1], ...(one ? [] : [[flatRoughness, flatRoughness, flatRoughness]])]
+        .map(flat => new THREE.Color().setRGB(...flat, THREE.LinearSRGBColorSpace))
+    const targets = flats.map(() => {
         const next = new THREE.WebGLRenderTarget(size, size, {
             wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: true,
             minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 8, depthBuffer: false,
         })
         next.texture.repeat.copy(texture.repeat)
-        // Flat until the painted pixels arrive.
+        return next
+    })
+    const clear = (renderer, target, flat) => {
         const previous = renderer.getRenderTarget()
         const previousColor = renderer.getClearColor(new THREE.Color())
         const previousAlpha = renderer.getClearAlpha()
-        renderer.setRenderTarget(next)
-        renderer.setClearColor(clear, 1)
+        renderer.setRenderTarget(target)
+        renderer.setClearColor(flat, 1)
         renderer.clear(true, false, false)
         renderer.setRenderTarget(previous)
         renderer.setClearColor(previousColor, previousAlpha)
-        return next
     }
-    const targets = [target(new THREE.Color().setRGB(0.5, 0.5, 1, THREE.LinearSRGBColorSpace))]
-    if (!one) {
-        const flatRoughness = (roughness[0] + roughness[1]) / 2
-        targets.push(target(new THREE.Color().setRGB(flatRoughness, flatRoughness, flatRoughness, THREE.LinearSRGBColorSpace)))
-    }
-    const draw = (material, target) => {
+    const draw = (renderer, target, material) => {
         material.uniforms.source.value = texture
         material.uniforms.texel.value.set(1 / size, 1 / size)
         material.uniforms.strength.value = strength
@@ -234,10 +231,20 @@ export function reliefMaps(texture, { strength = 2.2, roughness = [0.95, 0.6], i
         renderer.setRenderTarget(previous)
         material.uniforms.source.value = null
     }
-    Promise.all([texture.userData.ready, reliefCompiled]).then(() => targets.forEach((target, index) => draw(reliefMaterials[index], target)))
-    const maps = { normalMap: targets[0].texture, roughnessMap: targets.at(-1).texture, roughness: one ? roughness * 2 : 1 }
-    reliefs.set(id, maps)
-    return maps
+    const relief = {
+        maps: { normalMap: targets[0].texture, roughnessMap: targets.at(-1).texture, roughness: one ? roughness * 2 : 1 },
+        // Flat until the painted pixels arrive.
+        draw() {
+            const renderer = relief.by = kitRenderer
+            targets.forEach((target, index) => clear(renderer, target, flats[index]))
+            Promise.all([texture.userData.ready, reliefCompiled]).then(() => {
+                if (renderer === kitRenderer) targets.forEach((target, index) => draw(renderer, target, reliefMaterials[index]))
+            })
+        },
+    }
+    relief.draw()
+    reliefs.set(id, relief)
+    return relief.maps
 }
 
 // Soft strokes for a tiling texture: `draw(layer)` paints sharp onto a layer
