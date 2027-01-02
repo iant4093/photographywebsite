@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { COLOR_CHANNELS, freshAdjustments, freshGeometry, sanitizeAdjustments, sanitizeGeometry } from '../editor/adjustments'
 import { BUILT_IN_PRESETS, applyPreset, parseSettings, serializeSettings } from '../editor/presets'
-import { canvasToBlob, cropForAspect, drawGeometry, drawGeometryAtSize, fittedGeometryDimensions, outputDimensions } from '../editor/canvas'
+import { canvasToBlob, clampedPixels, cropForAspect, drawGeometry, drawGeometryAtSize, fittedGeometryDimensions, outputDimensions } from '../editor/canvas'
 import { decodeStandardFile, makePreviewSource } from '../editor/standardDecoder'
 import { decodeRawFile, isRawFile } from '../editor/rawDecoder'
 import { clearEditorSession, loadEditorSession, saveEditorSource, saveEditorState } from '../editor/sessionStore'
@@ -133,7 +133,7 @@ function createCanvasFromPixels(pixels, width, height) {
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
-    canvas.getContext('2d', { alpha: false }).putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0)
+    canvas.getContext('2d', { alpha: false }).putImageData(new ImageData(clampedPixels(pixels), width, height), 0, 0)
     return canvas
 }
 
@@ -878,6 +878,8 @@ export default function Editor() {
             const dimensions = outputDimensions(source.width, source.height, geometry, { mode: exportOptions.resizeMode, value: exportOptions.size })
             const output = document.createElement('canvas')
             drawGeometry(processed, output, geometry, dimensions.width, dimensions.height)
+            processed.width = 0
+            processed.height = 0
             setExportState({ active: true, progress: 90, label: 'Encoding file' })
             const type = `image/${exportOptions.format}`
             const blob = await canvasToBlob(output, type, exportOptions.quality / 100)

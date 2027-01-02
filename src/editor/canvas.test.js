@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { canvasToBlob, cropForAspect, dimensionsForGeometry, drawGeometry, outputDimensions } from './canvas'
+import { canvasToBlob, clampedPixels, coverScale, cropForAspect, dimensionsForGeometry, drawGeometry, outputDimensions } from './canvas'
 import { freshGeometry } from './adjustments'
 
 describe('editor geometry', () => {
@@ -53,6 +53,37 @@ describe('editor geometry', () => {
         expect(target).toMatchObject({ width: 150, height: 200 })
         expect(context.scale).toHaveBeenCalledWith(-1, -1)
         expect(context.drawImage).toHaveBeenCalledOnce()
+    })
+
+    it('enlarges a straightened or tilted photo just enough to fill the frame', () => {
+        const radians = degrees => degrees * Math.PI / 180
+        for (const turns of [0, 1, 2, -1]) {
+            const [drawWidth, drawHeight] = turns % 2 ? [4000, 6000] : [6000, 4000]
+            expect(coverScale(6000, 4000, drawWidth, drawHeight, radians(turns * 90), 0, 0)).toBe(1)
+        }
+        expect(coverScale(6000, 4000, 6000, 4000, radians(5), 0, 0)).toBeCloseTo(1.127, 3)
+        for (const [degrees, skewX, skewY] of [[1, 0, 0], [-12, 0.1, 0], [30, 0, -0.2], [45, 0.15, 0.1], [0, 0.3, 0.3]]) {
+            const angle = radians(degrees)
+            const scale = coverScale(300, 200, 300, 200, angle, skewX, skewY)
+            for (const [cornerX, cornerY] of [[150, 100], [-150, 100], [150, -100], [-150, -100]]) {
+                // Undo the rotation, then the tilt, to find the corner on the photo.
+                const x = cornerX * Math.cos(angle) + cornerY * Math.sin(angle)
+                const y = cornerY * Math.cos(angle) - cornerX * Math.sin(angle)
+                const determinant = 1 - skewX * skewY
+                expect(Math.abs((x - skewX * y) / determinant)).toBeLessThanOrEqual(150 * scale + 1e-6)
+                expect(Math.abs((y - skewY * x) / determinant)).toBeLessThanOrEqual(100 * scale + 1e-6)
+            }
+        }
+    })
+
+    it('hands a canvas the photo’s own pixels instead of a copy', () => {
+        const clamped = new Uint8ClampedArray([1, 2, 3, 4])
+        expect(clampedPixels(clamped)).toBe(clamped)
+        const plain = new Uint8Array([0, 1, 2, 3, 4, 5]).subarray(1, 5)
+        expect(clampedPixels(plain).buffer).toBe(plain.buffer)
+        expect([...clampedPixels(plain)]).toEqual([1, 2, 3, 4])
+        expect(clampedPixels(clamped.buffer).buffer).toBe(clamped.buffer)
+        expect([...clampedPixels([300, 5])]).toEqual([255, 5])
     })
 
     it('resolves or rejects canvas encoding', async () => {

@@ -546,6 +546,11 @@ export function processImagePixels(input, width, height, candidate, { clipping =
             blue = values.curve[Math.round(clamp(blue))]
         }
 
+        // The preview also limits light here, before any color edit.
+        red = clamp(red)
+        green = clamp(green)
+        blue = clamp(blue)
+
         let channel
         if (flags.hue) {
             const hueResult = applyHueAdjustments(red, green, blue, settings, values.saturation, values.vibrance)
