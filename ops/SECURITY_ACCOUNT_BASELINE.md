@@ -23,7 +23,6 @@ reviewed change set.
 | Cost | `security_budget_template.yaml`, `security_budget_preflight.py` | One optional retained monthly cost budget. Creation is off by default and needs an approved amount. An optional deploy-time email gets AWS Budgets alerts when actual or forecasted spend goes over 100%. |
 | Alarm map | `alarm_registry.json`, `ALARM_REGISTRY.md` | Every alarm, budget notification and signal rule, its route and runbook heading, and the date of the last end-to-end delivery test (90-day interval). |
 | Inventory | `security_preflight.py` | Read-only AWS inventory. Access errors show up as `skip-inventory-incomplete`, never as absent. |
-| Inspector | `disable_inspector_lambda_scanning.py` | Turns off Inspector Lambda and Lambda code scanning. It is a dry run unless every apply flag matches. |
 
 `us-west-2` is the home Region. The foundation trail records multi-region and
 global service management events, so a second copy of the foundation is not
@@ -420,33 +419,17 @@ viewer-HTTPS managed rule or blanket S3 versioning or deletion-protection rules.
 ### 4. Inspector Lambda scanning
 
 Inspector Lambda and Lambda code scanning are off. CI covers dependencies
-(`npm audit` and `pip_audit`), source (CodeQL), workflows and
-committed credentials. Inventory first, without `--apply`:
+(`npm audit` and `pip_audit`), source (CodeQL), workflows and committed
+credentials. Check the state with:
 
 ```bash
-python3 ops/disable_inspector_lambda_scanning.py --region us-west-2
+aws inspector2 batch-get-account-status --region us-west-2 \
+  --query 'accounts[].resourceState.{lambda:lambda.status,lambdaCode:lambdaCode.status}'
 ```
 
-The dry run only reports status and does not change EC2 or ECR scanning. Apply
-only when both Lambda modes are `ENABLED`:
-
-```bash
-python3 ops/disable_inspector_lambda_scanning.py \
-  --region us-west-2 \
-  --apply \
-  --expected-account-id EXPECTED_12_DIGIT_ACCOUNT \
-  --expected-region us-west-2 \
-  --expected-lambda-state ENABLED \
-  --expected-lambda-code-state ENABLED \
-  --confirm disable-inspector-lambda-scanning
-```
-
-The helper refuses partial or unexpected enrollment. After an approved apply, it
-waits up to 300 seconds by default for both modes to reach `DISABLED`. Any state
-other than `ENABLED`, `DISABLING` or `DISABLED`, or a timeout, fails the
-operation. `--wait-timeout-seconds` accepts 30 to 900 seconds and
-`--poll-interval-seconds` accepts 1 to 30 seconds (default 5). Review findings
-without exporting code or secrets. Record any rollback decision separately.
+Both should read `DISABLED`. If either was turned on again by mistake, turn it
+off with `aws inspector2 disable --region us-west-2 --resource-types LAMBDA_CODE
+LAMBDA`, which leaves EC2 and ECR scanning alone.
 
 ### 5. Scheduled backup and the restore test
 

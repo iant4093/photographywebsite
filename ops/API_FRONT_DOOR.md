@@ -77,9 +77,7 @@ Gateway's route throttles still cap aggregate Explore traffic at 5 requests per
 second, so one busy IP can slow Explore for others for a window but cannot raise
 its cost.
 It protects the frontend, API, and public media on the site distribution. The
-legacy media distribution shares the ACL during redirect verification. Its
-attachment is retired once the legacy host only redirects. The per-IP limits,
-per 300-second window, are:
+per-IP limits, per 300-second window, are:
 
 | Scope | Requests per IP per 5 minutes |
 |---|---:|
@@ -320,8 +318,7 @@ restricted security data.
 The site serves public media under `/media/` through the tag-restricted S3
 access point in `ops/public_media_origin_template.yaml`. Its cache policy includes
 a fixed header added at the edge so public and signed requests for the same
-object have distinct cache keys. Album revocations invalidate both distributions
-while old links are in use. Original and ZIP downloads use
+object have distinct cache keys. Original and ZIP downloads use
 [signed URLs on the site](#signed-downloads), with presigned S3 URLs only as a
 fallback.
 

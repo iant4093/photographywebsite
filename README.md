@@ -109,7 +109,7 @@ The [Miro architecture board](https://miro.com/app/board/uXjVEYlOMic=/) has thre
 
 - Browsers only connect to CloudFront. The app calls the API at `/api` on the same domain.
 - CloudFront adds a secret origin header to API requests. Every API Lambda checks it ([`front_door.py`](backend/functions/front_door.py)) and rejects requests without it. The default `execute-api` endpoint is disabled.
-- AWS WAF sits in front of both CloudFront distributions, with managed rule groups, a per-IP rate limit on the whole site and another on signed downloads.
+- AWS WAF sits in front of CloudFront, with managed rule groups, a per-IP rate limit on the whole site and another on signed downloads.
 - API Gateway validates the Cognito token on signed-in routes, and each handler checks album ownership or `Admins` group membership.
 - Password sign-in only works through the site's login handler: a Cognito pre-authentication trigger ([`cognito_gate.py`](backend/functions/cognito_gate.py)) rejects direct calls, so Turnstile and the login rate limits always apply. Passkeys are bound to the site's domain and need user verification.
 
@@ -138,7 +138,7 @@ The [Miro architecture board](https://miro.com/app/board/uXjVEYlOMic=/) has thre
 
 | Area | Technologies |
 |---|---|
-| Frontend | React 19, React Router 8, Vite 7, Tailwind CSS 4, Three.js with react-three-fiber, Framer Motion, hls.js, blurhash, exifr, web-vitals |
+| Frontend | React 19, React Router 8, Vite 7, Tailwind CSS 4, Three.js with react-three-fiber, hls.js, blurhash, exifr, web-vitals |
 | In-browser imaging | LibRaw compiled to WebAssembly with Emscripten, Web Workers, IndexedDB |
 | Backend | Python 3.12 on Lambda (AWS SAM), boto3, PyJWT, Pillow, Google API client; Node.js 24 and Sharp for previews; ffmpeg for the hero reel |
 | AWS | API Gateway, Lambda, Cognito, DynamoDB, S3, CloudFront and CloudFront Functions, WAF, Route 53, ACM, SQS, EventBridge, MediaConvert, SSM Parameter Store, Secrets Manager, KMS |
@@ -153,7 +153,7 @@ The [Miro architecture board](https://miro.com/app/board/uXjVEYlOMic=/) has thre
 - Each Lambda is packaged from an explicit list of source files ([`backend/Makefile`](backend/Makefile)), and build output is scanned for credentials.
 - Release artifacts get checksums, CycloneDX SBOMs and signed build provenance.
 - GitHub Actions are pinned to commit SHAs. The quality gate on pull requests and releases runs CodeQL and a scan of the full git history for secrets. Pull requests also run dependency review.
-- Routes are lazy-loaded, large libraries (Three.js, hls.js, auth, animation, imaging) are split into separate bundles, and public API responses are cached at the edge.
+- Routes are lazy-loaded, large libraries (Three.js, hls.js, auth, imaging) are split into separate bundles, and public API responses are cached at the edge.
 - A weekly workflow checks all nine CloudFormation stacks for drift.
 
 ## Running locally
@@ -220,13 +220,16 @@ The supporting stacks (WAF, security services, backups, monitoring) are deployed
 │   ├── tests/           Backend tests
 │   ├── Makefile         Source file list for each Lambda build
 │   └── template.yaml    Main AWS SAM stack
+├── multiplayer/         Cloudflare Worker for the shared 3D gallery room
+├── onion/               Tor version of the site and its server setup
 ├── ops/
 │   ├── ci/              Release checks, deploy and drift-audit scripts
 │   ├── tests/           Infrastructure and ops tooling tests
 │   ├── *.yaml           WAF, security, backup, monitoring, DNSSEC and CI stacks
 │   └── *.md             Ops docs (start with ops/README.md)
 ├── scripts/             RAW decoder build, license generator, build helpers
-├── tests/browser/       Playwright checks
+├── tests/               Playwright checks and the 3D gallery load test
+├── docs/                Screenshots for this page
 ├── legal/               Third-party license texts bundled into the build
 ├── .github/workflows/   Pull request, release, manual release and weekly audit workflows
 └── index.html           Main app entry

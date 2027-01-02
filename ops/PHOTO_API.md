@@ -38,51 +38,6 @@ CloudFront Functions code, including the embedded snapshot, is limited to 10 KB.
 
 On each run the publisher finds public photos whose preview row is ready at version 3 but has no `wallpaperVersion` of 1 or has a `wallpaperSourceSha256` that differs from `sourceSha256`. It sends an ordinary preview job, `{"albumId":…,"previewVersion":3,"rawKey":…}`, to the main stack's `ian-photography-preview-prod` queue in `us-west-2` with `SendMessageBatch`. It sends at most 600 messages per run and requests the same photo at most once every six hours; the request times are kept in `state/catalog.json`. The queue uses SQS-managed encryption, so the publisher role needs only `sqs:SendMessage`. Set `PreviewQueueName=''` to turn the requests off. The publisher's result reports `wallpapersMissing` and `wallpaperRequests`.
 
-## Rollout of the JPEG tiers
-
-Run these steps in order. The edge stack must not go out before the wallpapers exist, because the default tier only lists photos with a validated 3840 JPEG.
-
-1. **Deploy the main stack** through the attested `main` release so the preview worker writes wallpapers.
-2. **Run the backfill.** It is dry-run by default and prints counts and a plan digest without identifiers. Apply sends that exact plan.
-
-   ```sh
-   python3 ops/backfill_photo_api_wallpapers.py --stack-name ian-website
-   python3 ops/backfill_photo_api_wallpapers.py --stack-name ian-website --max-jobs 5 \
-     --expected-account-id <account> --expected-job-count 5 --expected-plan-digest <digest of the --max-jobs 5 dry run> --apply
-   # After checking the canary rows and objects:
-   python3 ops/backfill_photo_api_wallpapers.py --stack-name ian-website \
-     --expected-account-id <account> --expected-job-count <plannedJobCount> --expected-plan-digest <planDigest> --apply
-   ```
-
-3. **Wait for the queue to drain**, then rerun the dry run. `plannedJobCount` should be `0` apart from photos the worker could not process. Check the dead-letter queue as well.
-
-   ```sh
-   aws sqs get-queue-attributes --region us-west-2 \
-     --queue-url https://sqs.us-west-2.amazonaws.com/<account>/ian-photography-preview-prod \
-     --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible
-   ```
-
-4. **Deploy the edge stack** with the publisher artifact (see Release). Before deploying, save an image URL from the live API so you can confirm that old original-file URLs stop working.
-
-   ```sh
-   old_url=$(curl -fsS https://photos-api.iantruongphotography.com/v1/photos/random | jq -r .imageUrl)
-   ```
-
-   Invoke the publisher, then verify:
-
-   ```sh
-   api=https://photos-api.iantruongphotography.com
-   curl -fsS "$api/v1/photos/random" | jq '{width, bytes}'                      # 3840 wide, a few MB
-   curl -fsS "$api/v1/photos?width=5120" | jq '.items[0] | {width, bytes}'
-   curl -fsS "$api/v1/photos/random?featured=true&preview=webp" | jq .width      # 960
-   curl -fsSI "$(curl -fsS "$api/v1/photos/random?width=2560" | jq -r .imageUrl)" | grep -i content-type  # image/jpeg
-   curl -sS -o /dev/null -w '%{http_code}\n' "$api/v1/photos?width=640"         # 400
-   curl -sS -o /dev/null -w '%{http_code}\n' "$api/v1/photos?preview=webp&width=3840"  # 400
-   curl -sS -o /dev/null -w '%{http_code}\n' "$old_url"                         # 404
-   ```
-
-5. **Deploy the main stack's bucket-policy narrowing** so the media bucket grants the distribution only the derivative prefixes.
-
 ## Release
 
 The edge stack is deployed separately from the site's attested `main` release. Use a dedicated AWS profile or verify the caller account first. On a new stack, create and publish a CloudFront Function from `photo_api_selector.js` with runtime `cloudfront-js-2.0`, then pass its ARN as `SelectorArn`. Keep `Traffic=paused` on the initial stack and verify the `FreeSubscription` output and its `FREE` tier before opening traffic. The main application's bucket policy must match the new distribution ID if the distribution is ever recreated.
@@ -116,10 +71,24 @@ cat "$api_build/result.json"
 
 After the main stack's bucket policy release succeeds, update the edge stack with `Traffic=live`. Check the base pick, a featured pick, both album modes, each JPEG width, a WebP width, and a HEAD on a returned image URL. Check that duplicate query parameters fail and a modified image signature is rejected.
 
-For updates to a live stack, keep `Traffic=live` (and the same `AlarmEmail`) when deploying the template and publisher ZIP. Invoke the publisher, then repeat the checks in step 4 of the rollout. Deploy the website documentation after verifying the edge update.
+For updates to a live stack, keep `Traffic=live` (and the same `AlarmEmail`) when deploying the template and publisher ZIP. Then run the checks below. Deploy the website documentation after verifying the edge update.
 
 The Free plan associates the existing Route 53 hosted zone so AWS includes its
 eligible DNS charges in the plan. CloudFormation updates the subscription in place.
+
+## Checks after an update
+
+Invoke the publisher, then verify:
+
+```sh
+api=https://photos-api.iantruongphotography.com
+curl -fsS "$api/v1/photos/random" | jq '{width, bytes}'                      # 3840 wide, a few MB
+curl -fsS "$api/v1/photos?width=5120" | jq '.items[0] | {width, bytes}'
+curl -fsS "$api/v1/photos/random?featured=true&preview=webp" | jq .width      # 960
+curl -fsSI "$(curl -fsS "$api/v1/photos/random?width=2560" | jq -r .imageUrl)" | grep -i content-type  # image/jpeg
+curl -sS -o /dev/null -w '%{http_code}\n' "$api/v1/photos?width=640"         # 400
+curl -sS -o /dev/null -w '%{http_code}\n' "$api/v1/photos?preview=webp&width=3840"  # 400
+```
 
 ## Pause traffic
 

@@ -8,7 +8,6 @@ import io
 import json
 import os
 import re
-import sys
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
@@ -472,55 +471,6 @@ class PhotoApiTest(unittest.TestCase):
             self.assertEqual(state["albums"]["cliffs"]["pool"].split(",")[1:], ["2", "1", "", "1"])
 
 
-class WallpaperBackfillTest(unittest.TestCase):
-    def setUp(self):
-        ops_dir = str(Path(publisher.__file__).parent)
-        if ops_dir not in sys.path:
-            sys.path.insert(0, ops_dir)
-        import backfill_photo_api_wallpapers
-        self.backfill = backfill_photo_api_wallpapers
-
-    def test_plan_matches_the_publisher_and_covers_only_public_photos_missing_wallpapers(self):
-        album_id = "bf4c8aae-c8d1-43ad-8b3d-a163fc06b4c8"
-        source_hash = "b" * 64
-        album = {"albumId": album_id, "visibility": "public", "legacyS3Prefix": "albums/approved/"}
-        images = [{"rawKey": f"albums/{album_id}/{name}.jpg"} for name in ("current", "stale", "missing", "pending", "norow", "noexif")]
-        images += [{"rawKey": "albums/approved/legacy.jpg"}, {"rawKey": "albums/unknown/private.jpg"},
-                   {"rawKey": f"albums/{album_id}/current.jpg"}]
-
-        def row(name, **overrides):
-            return {"mediaId": self.backfill.photo_id(name), "status": "ready", "previewVersion": 3,
-                    "sourceSha256": source_hash, "wallpaperVersion": 1, "wallpaperSourceSha256": source_hash,
-                    "wallpaperExifVersion": 1, **overrides}
-
-        rows = [
-            row(f"albums/{album_id}/current.jpg"),
-            row(f"albums/{album_id}/stale.jpg", wallpaperSourceSha256="c" * 64),
-            row(f"albums/{album_id}/missing.jpg", wallpaperVersion=None, wallpaperSourceSha256=None),
-            row(f"albums/{album_id}/pending.jpg", status="pending"),
-            row("albums/approved/legacy.jpg", wallpaperVersion=0),
-            row(f"albums/{album_id}/noexif.jpg", wallpaperExifVersion=None),
-        ]
-        private = {**album, "albumId": "00000000-0000-4000-8000-000000000000", "visibility": "private"}
-        jobs, counts = self.backfill.build_plan([(album, images, rows), (private, images, rows)])
-        self.assertEqual(jobs, [
-            {"albumId": album_id, "previewVersion": 3, "rawKey": key}
-            for key in ("albums/approved/legacy.jpg", f"albums/{album_id}/missing.jpg",
-                        f"albums/{album_id}/noexif.jpg", f"albums/{album_id}/stale.jpg")
-        ])
-        self.assertEqual(counts, {"publicAlbumCount": 1, "publicPhotoCount": 7, "wallpaperCurrentCount": 1,
-                                  "previewNotReadyCount": 2, "plannedJobCount": 4})
-        # The publisher requests exactly the same photos.
-        ddb = Mock()
-        serializer = TypeSerializer()
-        ddb.query.return_value = {"Items": [
-            {k: serializer.serialize(v) for k, v in item.items() if v is not None} for item in rows
-        ]}
-        eligible = publisher.eligible_images(album, images)
-        _, publisher_jobs = publisher.preview_descriptors(ddb, "previews", album_id, eligible)
-        self.assertEqual(sorted(publisher_jobs), [job["rawKey"] for job in jobs])
-
-
 class CatalogRotationTests(unittest.TestCase):
     def test_rotation_leaves_margin_before_catalog_objects_expire(self):
         template = (Path(__file__).resolve().parents[1] / "photo_api_template.yaml").read_text(encoding="utf-8")
@@ -575,15 +525,3 @@ class CatalogRotationTests(unittest.TestCase):
             headers["content-security-policy"],
             {"value": "default-src 'none'; frame-ancestors 'none'"},
         )
-
-
-class BackfillOrderTests(unittest.TestCase):
-    def test_backfill_interleaves_albums_so_jobs_do_not_contend_for_one_lease(self):
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-        import backfill_photo_api_wallpapers as backfill
-        jobs = [{"albumId": album, "rawKey": f"albums/{album}/{index}.jpg", "previewVersion": 3}
-                for album, count in (("a", 3), ("b", 1), ("c", 2)) for index in range(count)]
-        ordered = backfill.interleave_albums(jobs)
-        self.assertEqual([job["albumId"] for job in ordered], ["a", "b", "c", "a", "c", "a"])
-        self.assertEqual(sorted(map(str, ordered)), sorted(map(str, jobs)))
-        self.assertEqual(backfill.interleave_albums([]), [])
