@@ -121,7 +121,7 @@ bucket policy and no CloudFront distribution in front of it.
 | --- | --- | --- |
 | `pending` or no record | “Preparing original…”; edited photo remains visible | Queued processing or later reconciliation |
 | `ready` | Before/After toggle loads the original preview | Reuses existing output when the source checksum, file ID and edited-photo ETag are unchanged |
-| `unavailable` | “Unable to locate original” | Rechecked daily, on a new index generation, or when the photo record changes |
+| `unavailable` | “Unable to locate original” | Rechecked weekly, on a new index generation, or when the photo record changes |
 | `ambiguous` | “Unable to locate original” | Same recheck schedule as `unavailable`; evidence is stored privately and no guess is served |
 | `failed` | “Original could not be loaded.”; retry is available | Retried after a cooldown that starts at 15 minutes and doubles up to 24 hours |
 

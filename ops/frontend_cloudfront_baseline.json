@@ -15,7 +15,7 @@
     "social_path_patterns": ["album/*", "video/*"],
     "public_query_strings": ["cursor", "limit", "mode", "seed", "type", "value"],
     "public_forward_headers": [],
-    "private_forward_headers": ["Authorization", "CloudFront-Viewer-Address", "CloudFront-Viewer-Country", "Content-Type", "Origin", "X-Turnstile-Token", "Access-Control-Request-Headers", "Access-Control-Request-Method"],
+    "private_forward_headers": ["Accept-Encoding", "Authorization", "CloudFront-Viewer-Address", "CloudFront-Viewer-Country", "Content-Type", "Origin", "X-Turnstile-Token", "Access-Control-Request-Headers", "Access-Control-Request-Method"],
     "private_forward_cookies": ["ian-photography-set-cookie-passthrough"],
     "public_cache_policy_name": "IanTruong-API-Public-Catalog-v1",
     "stats_cache_policy_name": "IanTruong-API-Public-Stats-v1",

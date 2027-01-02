@@ -1,5 +1,7 @@
 """Consistent JSON responses and redacted error logging for Lambda handlers."""
 
+import base64
+import gzip
 import json
 import logging
 import re
@@ -44,6 +46,26 @@ def json_response(status_code, body, *, cache_control="no-store", headers=None, 
         # single headers-map value cannot carry several cookies.
         response["cookies"] = list(cookies)
     return response
+
+
+def gzip_response(event, response, minimum=2048):
+    """Compress a large answer when the browser says it can read gzip."""
+    headers = (event or {}).get("headers") or {}
+    accepted = next((str(value) for name, value in headers.items() if str(name).lower() == "accept-encoding"), "")
+    body = response["body"].encode("utf-8")
+    if "gzip" not in accepted.lower() or len(body) < minimum:
+        return response
+    vary = response["headers"].get("Vary")
+    return {
+        **response,
+        "headers": {
+            **response["headers"],
+            "Content-Encoding": "gzip",
+            "Vary": f"{vary}, Accept-Encoding" if vary else "Accept-Encoding",
+        },
+        "body": base64.b64encode(gzip.compress(body, 5)).decode("ascii"),
+        "isBase64Encoded": True,
+    }
 
 
 def error_response(status_code, message, *, code=None):

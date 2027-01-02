@@ -12,7 +12,7 @@ from auth_helpers import require_admin
 from front_door import verify_front_door_request
 from media_access import media_id_for_key, serialize_album_detail, serialize_images
 from media_signing import private_media_delivery
-from response_helpers import error_response, internal_error, json_response
+from response_helpers import error_response, gzip_response, internal_error, json_response
 from validation_helpers import ValidationError, validate_limit, validate_uuid
 
 
@@ -88,7 +88,7 @@ def handler(event, context):
             int(album.get("imageCount", len(album.get("images", [])))),
         )
         delivery = private_media_delivery(album, operation="get_album_media")
-        return json_response(
+        return gzip_response(event, json_response(
             200,
             {
                 "album": album_detail,
@@ -103,7 +103,7 @@ def handler(event, context):
             },
             cache_control="private, no-store",
             cookies=delivery.cookies,
-        )
+        ))
     except (TypeError, ValueError, ValidationError) as error:
         return error_response(400, str(error), code="invalid_request")
     except Exception as error:

@@ -1,6 +1,7 @@
 """Validated, CAPTCHA/rate-limited contact form."""
 
 import os
+import re
 
 from audit_helpers import emit_audit_event
 from email_helpers import send_email
@@ -10,6 +11,10 @@ from validation_helpers import ValidationError, parse_json_body, require_string,
 
 
 from front_door import verify_front_door_request
+
+# An unusual address could make the provider refuse the whole message, so only
+# an ordinary one becomes the address Reply writes to.
+_REPLY_TO = re.compile(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")
 
 
 def handler(event, context):
@@ -52,7 +57,10 @@ def handler(event, context):
         </div>
         """
         recipient = os.environ.get("CONTACT_RECIPIENT", "iant4093@gmail.com")
-        send_email(recipient, f"Portfolio Contact Form: {name}", html_body)
+        send_email(
+            recipient, f"Portfolio Contact Form: {name}", html_body,
+            reply_to=email if _REPLY_TO.fullmatch(email) else None,
+        )
         emit_audit_event(
             event_name="contact.submit", outcome="success", action="contact.message.submit",
             resource_type="contact", reason_code="delivered", event=event, context=context,

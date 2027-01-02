@@ -1,5 +1,6 @@
 import base64
 from decimal import Decimal
+import gzip
 import json
 import os
 from types import SimpleNamespace
@@ -517,6 +518,32 @@ class EmailResponseAndDynamoHelperTests(unittest.TestCase):
         self.assertNotIn("\n", send.call_args.args[0]["subject"])
         self.assertLessEqual(len(send.call_args.args[0]["subject"]), 200)
         self.assertEqual(resolve.call_args.kwargs["json_keys"][0], "apiKey")
+        self.assertNotIn("reply_to", send.call_args.args[0])
+        self.assertIn("reply_to", email_helpers.resend.Emails.SendParams.__annotations__)
+        with patch.object(email_helpers, "resolve_secret", return_value="api-key"), patch.object(
+            email_helpers.resend.Emails, "send", return_value={"id": "message"}
+        ) as send:
+            email_helpers.send_email("to@example.com", "subject", "<p>body</p>", reply_to="visitor@example.com")
+        self.assertEqual(send.call_args.args[0]["reply_to"], "visitor@example.com")
+
+    def test_gzip_keeps_cookies_and_headers_and_leaves_small_or_unasked_answers_plain(self):
+        large = response_helpers.json_response(
+            200, {"text": "photo " * 1000}, headers={"Vary": "Authorization"}, cookies=["a=1"],
+        )
+        packed = response_helpers.gzip_response({"headers": {"Accept-Encoding": "br, GZIP"}}, large)
+        self.assertTrue(packed["isBase64Encoded"])
+        self.assertEqual(packed["headers"]["Vary"], "Authorization, Accept-Encoding")
+        self.assertEqual(packed["headers"]["Content-Type"], "application/json")
+        self.assertEqual(packed["cookies"], ["a=1"])
+        self.assertEqual(gzip.decompress(base64.b64decode(packed["body"])).decode(), large["body"])
+        for event in (None, {}, {"headers": None}, {"headers": {"accept-encoding": "br"}}):
+            self.assertIs(response_helpers.gzip_response(event, large), large)
+        small = response_helpers.json_response(200, {"ok": True})
+        self.assertIs(response_helpers.gzip_response({"headers": {"accept-encoding": "gzip"}}, small), small)
+        bare = response_helpers.gzip_response(
+            {"headers": {"accept-encoding": "gzip"}}, response_helpers.json_response(200, {"text": "x" * 5000}),
+        )
+        self.assertEqual(bare["headers"]["Vary"], "Accept-Encoding")
 
     def test_response_encoder_headers_and_redacted_logging(self):
         encoded = response_helpers.json_response(
