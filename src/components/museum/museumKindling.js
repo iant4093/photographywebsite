@@ -5,7 +5,7 @@ import { shareOneLit } from './museumOneLit'
 import { asMuseumPage, setMuseumCeilingLamps } from './museumOneShader'
 import { MUSEUM_REFLECTIONS_SIZE } from './museumReflections'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
-import { museumHasArrived, museumMayBuild, museumQuietFor } from '../../utils/museumAhead'
+import { museumHasArrived, museumMayBuild, museumUntouchedFor } from '../../utils/museumAhead'
 import { museumFree, museumStandsStill } from '../../utils/museumStill'
 import { isFirefoxBrowser, museumCeilingLamps, museumSpareCanvas, supportsImmersiveGallery, usesTouchControls } from '../../utils/museumSupport'
 // (It changes what three writes: a shader built from other words is of no use to the gallery.)
@@ -237,7 +237,7 @@ export async function kindleMuseumRooms(setOff) {
     commonSurfaces().forEach(material => put(material))
     let last = -Infinity
     const may = () => {
-        if (!setOff()) return museumQuietFor(300)
+        if (!setOff()) return museumUntouchedFor(300)
         const now = performance.now()
         if (!museumFree()) last = now + ARRIVED_MS - APART_MS
         if (now - last < APART_MS || !museumStandsStill(STANDS_MS) || document.hidden) return false
