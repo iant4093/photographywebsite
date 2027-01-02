@@ -154,6 +154,18 @@ class CopyTest(SiteCase):
         self.assertEqual(len(pieces), 3)
         self.assertEqual(len(set(pieces)), 3)
 
+    def test_a_video_whose_files_have_spaces_in_their_names_is_copied(self):
+        plain = fixture.video_files()
+        spaced = {name.replace("clip_", "clip one_"): body.replace(b"clip_", b"clip one_") if name.endswith(".m3u8") else body
+                  for name, body in plain.items()}
+        with mock.patch.object(fixture, "video_files", lambda: spaced):
+            sync.run()
+            self.assertTrue(any("clip%20one_720p.ts" in path for path in self.normal.requests))
+            self.assertFalse([record for record in self.files().values() if "failed" in record])
+            self.normal.requests.clear()
+            sync.run()
+        self.assertFalse([path for path in self.normal.requests if "/media/albums/" in path])
+
     def test_a_video_that_was_not_ready_is_tried_again_within_the_hour(self):
         sync.run()
         files = self.files()

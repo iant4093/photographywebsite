@@ -92,6 +92,15 @@ class OriginalComparisonPublicContractTests(unittest.TestCase):
             with self.assertRaises(public_load.ProbeError):
                 public_load.validate_detail(payload, ALBUM_ONE)
 
+    def test_videos_with_seek_preview_frames_are_accepted(self):
+        payload = detail()
+        payload["album"]["type"] = "video"
+        payload["images"][0].update(
+            hlsUrl="https://media.example.test/clip_hls/v3/clip.m3u8",
+            scrubFrames={"url": "https://media.example.test/clip_hls/v3/clip_scrub.", "interval": 2},
+        )
+        self.assertEqual(public_load.validate_detail(payload, ALBUM_ONE), 1)
+
     def test_only_photos_accept_exact_ready_or_state_only_comparisons(self):
         for before in (original_descriptor(), {"status": "unresolved"}, {"status": "pending"}, {"status": "unavailable"}, {"status": "failed"}):
             payload = detail()

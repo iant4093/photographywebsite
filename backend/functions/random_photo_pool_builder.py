@@ -59,6 +59,7 @@ def _legacy_images(album):
                     or "_hls/" in key
                     or "/thumbnail/" in key
                     or "/preview/" in key
+                    or "/qr/" in key
                     or basename.startswith("thumb_")
                 ):
                     continue

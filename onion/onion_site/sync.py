@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import appdata, build, config, media, store
 from .naming import VIDEO_HEIGHTS, photo_sizes, stored_key
-from .source import CopyLimit, NotFound, Source, SourceError, media_address
+from .source import CopyLimit, NotFound, Source, SourceError, joined_address, media_address
 
 logger = logging.getLogger("onion.sync")
 
@@ -217,12 +217,12 @@ def _copy_rendition(source, key, address, height, work):
         if height != VIDEO_HEIGHTS[0] or not smaller:
             return {"missing": True}
         height = max(smaller)
-    playlist_address = urllib.parse.urljoin(address, renditions[height])
+    playlist_address = joined_address(address, renditions[height])
     text = source.document(playlist_address)
     names, copied = [], {}  # Many pieces can be parts of one file, which is copied once.
     for line in text.splitlines():
         if line.strip() and not line.startswith("#"):
-            piece = urllib.parse.urljoin(playlist_address, line.strip())
+            piece = joined_address(playlist_address, line.strip())
             if piece not in copied:
                 copied[piece] = f"{len(copied):05d}.ts"
                 source.copy(piece, work / copied[piece], "web")
