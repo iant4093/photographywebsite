@@ -16,6 +16,16 @@ export function supportsImmersiveGallery() {
     }
 }
 
+export function isFirefoxBrowser() {
+    return typeof navigator !== 'undefined' && /firefox\//i.test(navigator.userAgent || '')
+}
+
+export function usesTouchControls() {
+    if (typeof window === 'undefined') return false
+    return Boolean(window.matchMedia?.('(pointer: coarse)').matches)
+        || (window.innerWidth < 900 && (navigator.maxTouchPoints || 0) > 0)
+}
+
 export const DEFAULT_MUSEUM_PREFERENCES = Object.freeze({
     sensitivity: 1,
     bobStrength: 0.24,

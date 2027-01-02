@@ -52,12 +52,13 @@ import {
 } from '../utils/museumLayout'
 import {
     buildBakedFloorGrid,
+    isFirefoxBrowser,
     museumHallSconcePlacements,
     persistMuseumPreferences,
     readMuseumPreferences,
     sampleBakedWallIrradiance,
     sampleBakedVaultIrradiance,
-    supportsImmersiveGallery,
+    usesTouchControls,
 } from '../utils/museumSupport'
 import {
     MUSEUM_BASE_COVER_WIDTH,
@@ -166,7 +167,7 @@ import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/mus
 import { prepareMuseumSound } from '../components/museum/museumSound'
 import { solidMuseumCanvas } from '../components/museum/museumSolidCanvas'
 import { setMuseumCeilingLamps } from '../components/museum/museumOneShader'
-import { kindleMuseumAhead, kindleMuseumRooms, kindleMuseumShaders, setMuseumRenderer } from '../components/museum/museumKindling'
+import { kindleMuseumAhead, kindleMuseumEffects, kindleMuseumRooms, kindleMuseumShaders, setMuseumRenderer } from '../components/museum/museumKindling'
 import { MuseumSoundscape } from '../components/museum/MuseumSoundscape'
 import MuseumGalleryProps, { MuseumFlashBursts } from '../components/museum/MuseumGalleryProps'
 import MuseumCat from '../components/museum/MuseumCat'
@@ -850,10 +851,6 @@ const MuseumDressing = lazy(() => import('../components/museum/MuseumDressing.js
 const MuseumRoomFurnishings = lazy(() => import('../components/museum/MuseumDressing.jsx')
     .then(module => ({ default: module.MuseumRoomFurnishings })))
 
-function isFirefoxBrowser() {
-    return typeof navigator !== 'undefined' && /firefox\//i.test(navigator.userAgent || '')
-}
-
 function isWindowsFirefoxBrowser() {
     if (!isFirefoxBrowser()) return false
     const platform = navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || ''
@@ -1177,12 +1174,6 @@ function withoutShadows(gl, draw) {
         gl.shadowMap.autoUpdate = autoUpdate
         gl.shadowMap.needsUpdate = needsUpdate
     }
-}
-
-function usesTouchControls() {
-    if (typeof window === 'undefined') return false
-    return Boolean(window.matchMedia?.('(pointer: coarse)').matches)
-        || (window.innerWidth < 900 && (navigator.maxTouchPoints || 0) > 0)
 }
 
 function preferLowPowerArtwork(touchMode = usesTouchControls()) {
@@ -6525,7 +6516,8 @@ function CatalogStatus({ error, onRetry }) {
 const CANVAS_RESIZE = { debounce: 0 }
 const STOPPED_MS = 120
 const HALL_PATIENCE_MS = 8000
-if (supportsImmersiveGallery()) kindleMuseumAhead({ antialias: !isFirefoxBrowser(), touch: usesTouchControls() })
+void kindleMuseumAhead()
+kindleMuseumEffects()
 
 export default function ImmersiveGalleryDesktop() {
     const previewParams = import.meta.env.DEV ? new URLSearchParams(window.location.search) : null

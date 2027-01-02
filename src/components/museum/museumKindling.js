@@ -7,7 +7,9 @@ import { MUSEUM_REFLECTIONS_SIZE } from './museumReflections'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 import { museumHasArrived, museumMayBuild, museumQuietFor } from '../../utils/museumAhead'
 import { museumFree, museumStandsStill } from '../../utils/museumStill'
-import { museumSpareCanvas } from '../../utils/museumSupport'
+import { isFirefoxBrowser, museumSpareCanvas, supportsImmersiveGallery, usesTouchControls } from '../../utils/museumSupport'
+// (It changes what three writes: a shader built from other words is of no use to the gallery.)
+import '../../utils/museumLightLoop'
 
 // The page takes a second to put the gallery together, and the graphics side had
 // nothing to do for it: then it built its shaders, and the page waited. Now that
@@ -57,11 +59,25 @@ function firstScraps() {
 // (In files of their own, asked for together with the gallery's.)
 const more = import('./museumMoreScraps')
 more.catch(() => {})
+// The gallery's small lights name themselves as its own code is read (earlyEffect).
+let effectsThere = null
+const effects = new Promise(resolve => { effectsThere = resolve })
+export const kindleMuseumEffects = () => effectsThere()
 async function moreScraps() {
-    const { putMoreScraps } = await more
+    const [{ putMoreScraps }] = await Promise.all([more, effects])
     const { scene, put } = bench()
     putMoreScraps(put)
-    for (const { material, as } of museumEarlyEffects) put(material, { repeated: as === 'repeated', points: as === 'points' })
+    putEffects(put, false)
+    return scene
+}
+const putEffects = (put, unseen) => museumEarlyEffects.filter(each => each.unseen === unseen)
+    .forEach(({ material, as }) => put(material, { repeated: as === 'repeated', points: as === 'points' }))
+// What nobody sees from the entrance, whichever way they turn.
+async function unseenScraps() {
+    const [{ putUnseenScraps }] = await Promise.all([more, effects])
+    const { scene, put } = bench()
+    putUnseenScraps(put)
+    putEffects(put, true)
     return scene
 }
 
@@ -69,14 +85,15 @@ const canKindle = gl => Boolean(gl.extensions?.has?.('KHR_parallel_shader_compil
 // Builds what `scenes` (each there already, or on its way) wear. A look every few
 // milliseconds, between the page's own work, whether the next is linked, and then
 // one drawn, into a single pixel. Resolves once all are. `may`: whether this is a
-// moment for it.
+// moment for it. `line`: how many may wait at the graphics side at a time.
 const LOOK_MS = 6
 const PATIENCE_MS = 8000
-function kindle(gl, scenes, { may = museumMayBuild, place = 'hall' } = {}) {
+function kindle(gl, scenes, { may = museumMayBuild, place = 'hall', line = () => 1 } = {}) {
     const camera = new THREE.PerspectiveCamera()
     camera.position.z = 3
     const waiting = []
     const later = []
+    const programOf = ({ object }) => gl.properties.get(object.material).currentProgram
     let coming = scenes.length
     let until = performance.now() + PATIENCE_MS
     for (const each of scenes) void Promise.resolve(each).then(scene => {
@@ -87,17 +104,26 @@ function kindle(gl, scenes, { may = museumMayBuild, place = 'hall' } = {}) {
             const queue = object.userData.asked ? later : waiting
             queue.push({ scene, object })
         }
+        until = performance.now() + PATIENCE_MS
     }).catch(() => {}).finally(() => { coming -= 1 })
     // Any question to the graphics side waits for all it has been given: the page
-    // would stand still for as long as a shader takes. So none till it is through.
+    // would stand still for as long as a shader takes. So none till it is through,
+    // and then what there is to ask about all that are linked by now.
     const context = gl.getContext()
-    let busy = null
+    const busy = []
     const through = () => {
-        if (!busy) return true
-        if (context.getSyncParameter(busy, context.SYNC_STATUS) !== context.SIGNALED) return false
-        context.deleteSync(busy)
-        busy = null
-        return true
+        while (busy.length && context.getSyncParameter(busy[0], context.SYNC_STATUS) === context.SIGNALED) context.deleteSync(busy.shift())
+        return !busy.length
+    }
+    const known = new Set()
+    const askAbout = () => {
+        for (const each of waiting) {
+            const program = programOf(each)
+            if (known.has(program) || !program?.isReady()) continue
+            program.getUniforms()
+            program.getAttributes()
+            known.add(program)
+        }
     }
     const scissor = new THREE.Vector4()
     const drawInOnePixel = ({ scene, object }) => {
@@ -113,21 +139,23 @@ function kindle(gl, scenes, { may = museumMayBuild, place = 'hall' } = {}) {
             gl.setScissorTest(scissorTest)
             object.visible = false
         }
-        busy = context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0)
+        busy.push(context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0))
         context.flush()
     }
     return new Promise(resolve => {
         const look = () => {
             if (!waiting.length && !coming && later.length && !museumHasArrived()) waiting.push(later.shift())
             if ((!waiting.length && !coming) || context.isContextLost()) return resolve()
-            if (!may()) {
+            if (!waiting.length || !may()) {
                 until = performance.now() + PATIENCE_MS
-                return window.setTimeout(look, LOOK_MS * 10)
+                return window.setTimeout(look, waiting.length ? LOOK_MS * 10 : LOOK_MS * 3)
             }
             if (performance.now() > until) return resolve()
-            if (through()) {
-                const next = waiting.findIndex(({ object }) => gl.properties.get(object.material).currentProgram?.isReady())
-                if (next >= 0) drawInOnePixel(waiting.splice(next, 1)[0])
+            if (through()) askAbout()
+            while (busy.length < line()) {
+                const next = waiting.findIndex(each => known.has(programOf(each)))
+                if (next < 0) break
+                drawInOnePixel(waiting.splice(next, 1)[0])
             }
             return window.setTimeout(look, LOOK_MS)
         }
@@ -156,11 +184,12 @@ export function setMuseumRenderer(gl, touch) {
 let ahead = null
 let spare = null
 let finest = null
-export function kindleMuseumAhead({ antialias = true, touch = false } = {}) {
-    const canvas = museumSpareCanvas()
-    if (ahead || !canvas || touch) return ahead
+export function kindleMuseumAhead() {
+    const touch = usesTouchControls()
+    if (ahead || touch || !supportsImmersiveGallery()) return ahead
     try {
-        const gl = new THREE.WebGLRenderer({ canvas, context: canvas.getContext('webgl2'), antialias })
+        const canvas = museumSpareCanvas()
+        const gl = new THREE.WebGLRenderer({ canvas, context: canvas.getContext('webgl2'), antialias: !isFirefoxBrowser() })
         if (!canKindle(gl)) return ahead = Promise.resolve()
         spare = gl
         // (Asked while nothing is under way. Later on the page would stand still for the answer.)
@@ -169,10 +198,15 @@ export function kindleMuseumAhead({ antialias = true, touch = false } = {}) {
         gl.shadowMap.enabled = true
         gl.shadowMap.type = THREE.PCFShadowMap
         setMuseumRenderer(gl, touch)
-        ahead = kindle(gl, [firstScraps(), moreScraps()])
+        // (In the gallery itself the graphics side shall never be without work.)
+        ahead = kindle(gl, [firstScraps(), moreScraps()], { line: () => (museumHasArrived() ? 2 : 1) })
+            .then(() => (museumHasArrived() ? undefined : kindleUnseen()))
     } catch { ahead = Promise.resolve() }
     return ahead
 }
+
+let unseen = null
+const kindleUnseen = options => unseen ??= kindle(spare, [unseenScraps()], options)
 
 // While somebody reads the start screen: what every photo room is made of. The next
 // room they look at, or step into, then only has its own specialities left. And
@@ -208,6 +242,8 @@ export async function kindleMuseumRooms(setOff) {
         last = now
         return true
     }
+    // (First what is behind the first door.)
+    await kindleUnseen({ may })
     await kindle(spare, [scene], { may, place: 'room' })
     // (Whoever runs straight to a photograph needs those first, and often meets nobody.)
     await kindle(spare, [visitors()], { may })
