@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { compileInSlices, createMuseumProgramKeeper, museumProgramsPerSlice, museumWarmDraw, uploadMuseumTextures } from './museumCompileSlices'
+import { compileInSlices, createMuseumProgramKeeper, museumIntoOnePixel, museumProgramsPerSlice, museumWarmDraw, uploadMuseumTextures } from './museumCompileSlices'
 
 function renderer(parallel) {
     const drawn = []
@@ -21,6 +21,18 @@ function renderer(parallel) {
         },
     }
 }
+
+describe('museumIntoOnePixel', () => {
+    // (As three counts: in the page's pixels, rounded down.)
+    it.each([2, 1.52, 1, 0.99, 0.8, 0.68, 0.45])('leaves a pixel to draw into at a ratio of %s', ratio => {
+        const box = vi.fn()
+        museumIntoOnePixel({ getPixelRatio: () => ratio, setScissor: box, setScissorTest() {} })
+        const [x, y, width, height] = box.mock.calls[0]
+        expect([x, y]).toEqual([0, 0])
+        expect(Math.floor(width * ratio)).toBeGreaterThanOrEqual(1)
+        expect(Math.floor(height * ratio)).toBeLessThanOrEqual(2)
+    })
+})
 
 describe('museumWarmDraw', () => {
     // Seven meshes over three programs, in a scene kept hidden like a rehearsed room.

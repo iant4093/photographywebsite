@@ -189,6 +189,14 @@ const built = new WeakSet()
 const TEXELS_PER_STEP = 1024 * 1024
 const museumTexels = ({ image }) => (image?.width ?? 0) * (image?.height ?? 0)
 const WARM_LAYER = 1
+// Draws from here on land in a single pixel. three counts a scissor in the page's
+// pixels and rounds down: a machine drawing at less than the screen's own sharpness
+// got none at all, and a draw of nothing gets nothing ready.
+export const museumIntoOnePixel = renderer => {
+    const side = Math.ceil(1 / (renderer.getPixelRatio?.() || 1))
+    renderer.setScissorTest(true)
+    renderer.setScissor(0, 0, side, side)
+}
 const scissor = new THREE.Vector4()
 
 // Draw every object of a scene once into a single pixel, a few new shader
@@ -283,8 +291,7 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
         const scissorTest = renderer.getScissorTest()
         let drew = 0
         try {
-            renderer.setScissorTest(true)
-            renderer.setScissor(0, 0, 1, 1)
+            museumIntoOnePixel(renderer)
             camera.layers.set(WARM_LAYER)
             // For this step only: a room and an album wing are often got ready in
             // turns, and the first to be done put out the other's lights with its

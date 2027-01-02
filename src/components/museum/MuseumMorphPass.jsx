@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { museumIntoOnePixel } from './museumCompileSlices'
 
 const fragmentShader = `
     uniform sampler2D departure;
@@ -100,8 +101,7 @@ function warm(gl, quad) {
     const scissor = gl.getScissor(new THREE.Vector4())
     const scissorTest = gl.getScissorTest()
     try {
-        gl.setScissorTest(true)
-        gl.setScissor(0, 0, 1, 1)
+        museumIntoOnePixel(gl)
         quad.render(gl)
     } finally {
         gl.setScissor(scissor)
