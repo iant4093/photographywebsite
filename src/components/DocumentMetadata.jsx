@@ -1,9 +1,21 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useLocation } from 'react-router'
+import { EXPLORE_MODULES } from '../utils/exploreModules'
 
 const SITE_ORIGIN = 'https://iantruongphotography.com'
 const SITE_NAME = 'Ian Truong Photography'
 const PAGE_TITLES = {
+    '/videos': 'Videos',
+    '/search': 'Search',
+    '/explore': 'Explore',
+    '/stats': 'Photography Stats',
+    '/contact': 'Contact',
+    '/sharedalbum': 'Shared Album',
+    '/login': 'Sign In',
+    '/dashboard': 'Dashboard',
+    '/tv': 'TV Mode',
+    // The immersive gallery keeps the site's own name.
+    ...Object.fromEntries(EXPLORE_MODULES.filter(({ id }) => id !== 'immersive').map(({ path, title }) => [path, title])),
     '/editor': 'Photo Editor',
     '/apps': 'Apps',
     '/privacy': 'Privacy Notice',
@@ -33,15 +45,36 @@ const APP_PAGE_TITLES = {
     'photo-api': 'Photo API',
 }
 
+function pageTitleFor(pathname) {
+    if (pathname.startsWith('/apps/')) return APP_PAGE_TITLES[pathname.slice(6)]
+    if (pathname.startsWith('/sharedalbum/')) return PAGE_TITLES['/sharedalbum']
+    if (pathname === '/admin' || pathname.startsWith('/admin/')) return 'Admin'
+    const section = /^\/sections\/(photo|video)\/([^/]+)\/?$/.exec(pathname)
+    if (section) {
+        try {
+            return `${decodeURIComponent(section[2])} ${section[1] === 'video' ? 'Videos' : 'Photos'}`
+        } catch {
+            return undefined
+        }
+    }
+    return Object.hasOwn(PAGE_TITLES, pathname) ? PAGE_TITLES[pathname] : undefined
+}
+
 export default function DocumentMetadata() {
     const { pathname } = useLocation()
+    const firstPath = useRef(pathname)
 
     useEffect(() => {
         const canonical = document.querySelector('link[rel="canonical"]') || document.createElement('link')
         canonical.rel = 'canonical'
         canonical.href = new URL(pathname, SITE_ORIGIN).href
         if (!canonical.parentNode) document.head.appendChild(canonical)
-        const pageTitle = pathname.startsWith('/apps/') ? APP_PAGE_TITLES[pathname.slice(6)] : PAGE_TITLES[pathname]
+        // The server already named an album or video page opened by its address.
+        // The page itself names one opened from inside the site.
+        const named = firstPath.current === pathname && /^\/(album|video)\//.test(pathname)
+        firstPath.current = named ? pathname : null
+        if (named) return
+        const pageTitle = pageTitleFor(pathname)
         document.title = pageTitle ? `${pageTitle} | ${SITE_NAME}` : SITE_NAME
     }, [pathname])
 
