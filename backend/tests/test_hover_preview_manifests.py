@@ -387,7 +387,7 @@ class HoverPreviewOrchestrationTests(unittest.TestCase):
             {"eventSource": "aws:sqs", "messageId": "q2", "body": json.dumps({"version": 1, "albumId": other})},
             {"eventSource": "aws:sqs", "messageId": "bad", "body": "not-json"},
         ]}
-        with patch.object(builder, "rebuild_album_manifest", side_effect=lambda value: (
+        with patch.object(builder, "rebuild_album_manifest", side_effect=lambda value, *_: (
             (_ for _ in ()).throw(RuntimeError("failed")) if value == other else {"status": "published"}
         )) as rebuild:
             result = builder.handler(event, None)
