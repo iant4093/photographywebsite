@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
@@ -57,6 +58,9 @@ beforeEach(() => {
     window.history.replaceState({ gallery: true }, '', '/explore/immersive-gallery?photo=two&view=hall')
 })
 
+// The album page has a router around it; the embedded gallery has none.
+const onPage = { wrapper: MemoryRouter }
+
 describe('embedded album gallery', () => {
     it('partitions 80 photos without repeats and wraps lightboxes within 30 featured or 50 other photos', async () => {
         const images = Array.from({ length: 80 }, (_, index) => ({ id: `photo-${index}`, altText: `Unique photo ${index}`, url: `https://media.test/${index}.jpg`, isFavorite: index < 30 }))
@@ -97,7 +101,7 @@ describe('embedded album gallery', () => {
 
     it('opens a shared photo inside its own section', async () => {
         api.fetchAlbumForViewing.mockResolvedValue({ ...data, images: [{ ...data.images[0], isFavorite: true }, data.images[1]] })
-        render(<AlbumGalleryContent albumId="a1" initialPhotoId="two" />)
+        render(<AlbumGalleryContent albumId="a1" initialPhotoId="two" />, onPage)
         expect(await screen.findByText('1 / 1')).toBeInTheDocument()
         expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
@@ -114,7 +118,7 @@ describe('embedded album gallery', () => {
                 images: [{ ...data.images[0], freshDownloadRequired: true }, data.images[1]],
             })
             api.requestAlbumMediaDownload.mockResolvedValue({ printSourceUrl })
-            render(<AlbumGalleryContent albumId="a1" />)
+            render(<AlbumGalleryContent albumId="a1" />, onPage)
             fireEvent.click(await screen.findByRole('button', { name: 'Open item 1 from Coastal Light' }))
             const order = screen.getByRole('button', { name: 'Order a print of this photo' })
             expect(api.requestAlbumMediaDownload).not.toHaveBeenCalled()
@@ -132,7 +136,7 @@ describe('embedded album gallery', () => {
     })
 
     it.each([false, true])('refreshes album statistics with the gallery photos (embedded: %s)', async embedded => {
-        render(<AlbumGalleryContent albumId="a1" embedded={embedded} />)
+        render(<AlbumGalleryContent albumId="a1" embedded={embedded} />, embedded ? undefined : onPage)
         const stats = within(await screen.findByLabelText('Album statistics'))
         expect(stats.getByText('2')).toBeInTheDocument()
         expect(stats.getByText('Sigma 18-50mm F2.8 (1)')).toBeInTheDocument()
@@ -205,7 +209,7 @@ describe('embedded album gallery', () => {
     it('loads one original on demand without reloading the album', async () => {
         api.fetchAlbumForViewing.mockResolvedValueOnce({ ...data, images: [{ ...data.images[0], before: { status: 'unresolved' } }] })
         api.requestAlbumOriginalComparison.mockResolvedValueOnce({ before: data.images[0].before })
-        render(<AlbumGalleryContent albumId="a1" />)
+        render(<AlbumGalleryContent albumId="a1" />, onPage)
         const openPhoto = await screen.findByRole('button', { name: 'Open item 1 from Coastal Light' })
         expect(api.requestAlbumOriginalComparison).not.toHaveBeenCalled()
         fireEvent.click(openPhoto)
