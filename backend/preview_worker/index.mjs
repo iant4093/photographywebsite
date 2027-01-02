@@ -418,7 +418,8 @@ async function publishHero(job, manifest, sourceContentType) {
         pathPrefix: '/media',
         job, currentAliases, existingAliases,
     })
-    await deleteHeroVersion(oldManifest?.previousVersion, job.heroType)
+    // Going back to the previous cover publishes that version again; keep its files.
+    if (oldManifest?.previousVersion !== job.version) await deleteHeroVersion(oldManifest?.previousVersion, job.heroType)
     if (job.sourceKey === paths.pending) {
         try {
             await s3.send(new DeleteObjectCommand({

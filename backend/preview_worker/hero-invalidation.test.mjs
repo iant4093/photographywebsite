@@ -132,12 +132,12 @@ test('invalid jobs, namespace, mode and distribution never reach the provider', 
 })
 
 // Exercise the real worker and real native encoding with inert SDK boundaries.
-async function publisher(t, { heroType = 'photo', failAt = null, invalidate = async () => ({}), sourceKey = heroPaths(heroType).pending, mode } = {}) {
+async function publisher(t, { heroType = 'photo', failAt = null, invalidate = async () => ({}), sourceKey = heroPaths(heroType).pending, mode, oldPrevious = 'c'.repeat(32) } = {}) {
     const env = { ...process.env }
     Object.assign(process.env, { AWS_REGION: 'us-west-2', IMAGES_BUCKET: 'synthetic-bucket', PUBLIC_MEDIA_DISTRIBUTION_ID: 'synthetic-distribution' })
     t.after(() => { for (const key of Object.keys(process.env)) if (!(key in env)) delete process.env[key]; Object.assign(process.env, env) })
     const bytes = await sharp({ create: { width: 60, height: 40, channels: 3, background: '#335566' } }).jpeg().toBuffer(), paths = heroPaths(heroType), calls = []
-    const oldManifest = Buffer.from(JSON.stringify({ version: B, previousVersion: 'c'.repeat(32) }))
+    const oldManifest = Buffer.from(JSON.stringify({ version: B, previousVersion: oldPrevious }))
     let publications = 0
     t.mock.method(S3Client.prototype, 'send', async c => {
         const type = c.constructor.name, input = c.input
@@ -187,6 +187,17 @@ test('actual photo/video worker publishes before invalidation and cleans up only
         assert.equal(f.calls.find(c => c.type === 'CopyObjectCommand' && c.input.Key === f.paths.original).input.Tagging, 'visibility=private')
         assert.equal(f.calls.find(c => c.type === 'CopyObjectCommand' && c.input.Key === f.paths.home).input.CacheControl, 'public, max-age=0, must-revalidate')
         assert.equal(f.calls[cleanup].input.IfMatch, A)
+    })
+})
+
+test('choosing the previous cover again keeps its files, and any other old version is removed', async t => {
+    for (const heroType of ['photo', 'video']) for (const oldPrevious of [A, 'c'.repeat(32)]) await t.test(`${heroType}-${oldPrevious[0]}`, async child => {
+        const f = await publisher(child, { heroType, oldPrevious })
+        assert.deepEqual(await f.run(), { batchItemFailures: [] })
+        const prefix = `${f.paths.versions}/${oldPrevious}/`
+        const removed = f.calls.some(c => c.type === 'DeleteObjectsCommand' && c.input.Delete.Objects.some(o => o.Key.startsWith(prefix)))
+        assert.equal(removed, oldPrevious !== A)
+        assert.equal(f.calls.some(c => c.type === 'ListObjectsV2Command' && c.input.Prefix === prefix), oldPrevious !== A)
     })
 })
 

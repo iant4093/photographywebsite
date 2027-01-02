@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import logging
 import os
+import random
 import time
 import uuid
 
@@ -31,40 +32,56 @@ class MediaAlbumMissing(Exception):
 
 
 @contextmanager
-def album_lease(table, album_id, context=None, *, transition=False, creating=False):
+def album_lease(table, album_id, context=None, *, transition=False, creating=False, wait_seconds=0):
+    """Hold one album's media. A background job can pass `wait_seconds` to wait out
+    a short hold; a website request keeps the default and answers at once."""
     if not enabled() or _held.get() == album_id:
         yield
         return
     owner = uuid.uuid4().hex
-    now = int(time.time())
     remaining = getattr(context, "get_remaining_time_in_millis", None)
-    duration = max(60, int(remaining() / 1000) + 60) if callable(remaining) else 960
     states = [":active"]
-    values = {":owner": owner, ":until": now + duration, ":now": now, ":active": "active"}
+    values = {":owner": owner, ":active": "active"}
     if transition:
         states.append(":transition")
         values[":transition"] = "updating"
     if creating:
         states.append(":pending")
         values[":pending"] = "pending"
-    try:
-        table.update_item(
-            Key={"albumId": album_id},
-            UpdateExpression="SET mediaLeaseOwner = :owner, mediaLeaseUntil = :until",
-            ConditionExpression=(
-                "attribute_exists(albumId) AND (attribute_not_exists(#status) OR #status IN (" + ", ".join(states) + ")) "
-                "AND (attribute_not_exists(mediaLeaseUntil) OR mediaLeaseUntil < :now)"
-            ),
-            ExpressionAttributeNames={"#status": "status"},
-            ExpressionAttributeValues=values,
-        )
-    except ClientError as error:
-        if error.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
-            raise
-        current = table.get_item(Key={"albumId": album_id}, ConsistentRead=True).get("Item")
-        if not current:
-            raise MediaAlbumMissing("Album not found") from None
-        raise MediaMutationBusy("Media is being updated. Please retry shortly.") from None
+    allowed = {None, *(values[name] for name in states)}
+    if callable(remaining):
+        # Always leave time for the work itself.
+        wait_seconds = min(wait_seconds, remaining() / 1000 - 20)
+    give_up_at = time.monotonic() + wait_seconds
+    while True:
+        now = int(time.time())
+        duration = max(60, int(remaining() / 1000) + 60) if callable(remaining) else 960
+        try:
+            table.update_item(
+                Key={"albumId": album_id},
+                UpdateExpression="SET mediaLeaseOwner = :owner, mediaLeaseUntil = :until",
+                ConditionExpression=(
+                    "attribute_exists(albumId) AND (attribute_not_exists(#status) OR #status IN (" + ", ".join(states) + ")) "
+                    "AND (attribute_not_exists(mediaLeaseUntil) OR mediaLeaseUntil < :now)"
+                ),
+                ExpressionAttributeNames={"#status": "status"},
+                ExpressionAttributeValues={**values, ":until": now + duration, ":now": now},
+            )
+            break
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+                raise
+        # Read until the album looks free; a refused write costs more than a read.
+        free = False
+        while not free:
+            current = table.get_item(Key={"albumId": album_id}, ConsistentRead=True).get("Item")
+            if not current:
+                raise MediaAlbumMissing("Album not found")
+            if current.get("status") not in allowed or time.monotonic() >= give_up_at:
+                raise MediaMutationBusy("Media is being updated. Please retry shortly.")
+            # The random part keeps two waiting jobs from colliding again.
+            time.sleep(0.5 + random.random())
+            free = not current.get("mediaLeaseUntil") or current["mediaLeaseUntil"] < int(time.time())
     token = _held.set(album_id)
     try:
         yield

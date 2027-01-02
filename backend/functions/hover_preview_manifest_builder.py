@@ -43,6 +43,8 @@ RECONCILIATION_PARTITION = "__SYSTEM__"
 RECONCILIATION_ID = "hover-preview-reconciliation-v1"
 RECONCILIATION_INTERVAL_SECONDS = 24 * 60 * 60
 RECONCILIATION_PAGE_LIMIT = 20
+# A slideshow rebuild waits out another short job on the same album.
+ALBUM_WAIT_SECONDS = 10
 
 
 def _active_public_photo(album):
@@ -298,9 +300,9 @@ def _commit_unavailable(album):
     return "unavailable"
 
 
-def rebuild_album_manifest(album_id):
+def rebuild_album_manifest(album_id, context=None, wait_seconds=0):
     try:
-        with album_lease(albums_table, validate_uuid(album_id)):
+        with album_lease(albums_table, validate_uuid(album_id), context, wait_seconds=wait_seconds):
             return _rebuild_album_manifest(album_id)
     except MediaAlbumMissing:
         return {"albumId": album_id, "status": "ignored"}
@@ -406,7 +408,7 @@ def _query_reconciliation_page(cursor, limit=RECONCILIATION_PAGE_LIMIT):
     return albums_table.scan(**scan)
 
 
-def _reconciliation_page(now=None):
+def _reconciliation_page(now=None, context=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     now_epoch = int(now.timestamp())
     state_key = {"albumId": RECONCILIATION_PARTITION, "mediaId": RECONCILIATION_ID}
@@ -430,7 +432,7 @@ def _reconciliation_page(now=None):
     retries.extend(pending_retries[RECONCILIATION_PAGE_LIMIT:])
     for album_id in attempted_retries:
         try:
-            rebuild_album_manifest(album_id)
+            rebuild_album_manifest(album_id, context)
             processed += 1
         except Exception as error:
             logger.error("hover_preview_manifest_failed error_type=%s", type(error).__name__)
@@ -448,7 +450,7 @@ def _reconciliation_page(now=None):
         for item in response.get("Items", []):
             album_id = item.get("albumId")
             try:
-                rebuild_album_manifest(album_id)
+                rebuild_album_manifest(album_id, context)
                 processed += 1
             except Exception as error:
                 logger.error("hover_preview_manifest_failed error_type=%s", type(error).__name__)
@@ -480,7 +482,7 @@ def _reconciliation_page(now=None):
     }
 
 
-def _rebuild_forwarded_albums(album_ids):
+def _rebuild_forwarded_albums(album_ids, context=None):
     """Rebuild albums forwarded by the shared public refresh queue worker.
 
     Lambda retries a failed asynchronous run, so raise after trying every
@@ -489,7 +491,7 @@ def _rebuild_forwarded_albums(album_ids):
     failed = 0
     for value in album_ids:
         try:
-            rebuild_album_manifest(validate_uuid(value))
+            rebuild_album_manifest(validate_uuid(value), context, ALBUM_WAIT_SECONDS)
         except Exception as error:
             failed += 1
             logger.error("hover_preview_manifest_failed error_type=%s", type(error).__name__)
@@ -498,13 +500,13 @@ def _rebuild_forwarded_albums(album_ids):
     return {"status": "rebuilt", "processed": len(album_ids), "failed": 0}
 
 
-def handler(event, _context):
+def handler(event, context):
     forwarded = (event or {}).get("albumIds")
     if isinstance(forwarded, list):
-        return _rebuild_forwarded_albums(forwarded)
+        return _rebuild_forwarded_albums(forwarded, context)
     records = (event or {}).get("Records")
     if not isinstance(records, list):
-        return _reconciliation_page()
+        return _reconciliation_page(context=context)
 
     by_album = {}
     failures = []
@@ -521,7 +523,7 @@ def handler(event, _context):
 
     for album_id, identifiers in by_album.items():
         try:
-            rebuild_album_manifest(album_id)
+            rebuild_album_manifest(album_id, context, ALBUM_WAIT_SECONDS)
         except Exception as error:
             logger.error("hover_preview_manifest_failed error_type=%s", type(error).__name__)
             failures.extend(

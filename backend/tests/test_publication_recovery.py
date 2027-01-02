@@ -101,6 +101,34 @@ class PublicationRecoveryTests(unittest.TestCase):
             with media_mutation.album_lease(self.table, ALBUM): pass
         self.assertIsNone(self.album())
 
+    def test_a_background_job_waits_out_a_short_hold_but_not_a_missing_or_closing_album(self):
+        def hold(until, **values):
+            self.table.put_item(Item={**self.album(), **values, "mediaLeaseOwner": "other", "mediaLeaseUntil": until})
+
+        def released(_seconds):
+            hold(0)
+
+        hold(9999999999)
+        with patch.object(media_mutation.time, "sleep", side_effect=released) as sleep:
+            with media_mutation.album_lease(self.table, ALBUM, CONTEXT, wait_seconds=30):
+                self.assertNotEqual(self.album()["mediaLeaseOwner"], "other")
+        self.assertGreaterEqual(sleep.call_count, 1)
+
+        # Without a wait, with too little time left, or for a closing album, answer at once.
+        hold(9999999999)
+        short = SimpleNamespace(get_remaining_time_in_millis=lambda: 20_000)
+        with patch.object(media_mutation.time, "sleep") as sleep:
+            for context, options in ((CONTEXT, {}), (short, {"wait_seconds": 30})):
+                with self.assertRaises(media_mutation.MediaMutationBusy):
+                    media_mutation.album_lease(self.table, ALBUM, context, **options).__enter__()
+            hold(9999999999, status="deleting")
+            with self.assertRaises(media_mutation.MediaMutationBusy):
+                media_mutation.album_lease(self.table, ALBUM, CONTEXT, wait_seconds=30).__enter__()
+            self.table.delete_item(Key={"albumId": ALBUM})
+            with self.assertRaises(media_mutation.MediaAlbumMissing):
+                media_mutation.album_lease(self.table, ALBUM, CONTEXT, wait_seconds=30).__enter__()
+        sleep.assert_not_called()
+
     def test_failed_release_does_not_release_a_different_owner_and_expired_lease_can_recover(self):
         with media_mutation.album_lease(self.table, ALBUM, CONTEXT):
             self.table.update_item(Key={"albumId": ALBUM}, UpdateExpression="SET mediaLeaseOwner = :owner, mediaLeaseUntil = :until", ExpressionAttributeValues={":owner": "different", ":until": 0})
