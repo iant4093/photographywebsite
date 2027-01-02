@@ -1,7 +1,6 @@
 """Recently Deleted: a 30-day bin in front of permanent album deletion."""
 
 import datetime
-import os
 import unittest
 from unittest.mock import Mock, call, patch
 

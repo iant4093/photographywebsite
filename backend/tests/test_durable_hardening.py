@@ -3,8 +3,6 @@ import io
 import json
 import os
 import unittest
-from copy import deepcopy
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import test_support

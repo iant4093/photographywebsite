@@ -36,11 +36,6 @@ def _credential_payload():
         _credentials_cache = payload
         return payload
 
-    # Explicit opt-in is only for local migration/testing. Production fails
-    # closed rather than silently loading a credential from the code package.
-    if os.environ.get("ALLOW_LEGACY_GOOGLE_CREDENTIAL_FILE") == "true":
-        with open("google_oauth_token.json", "r", encoding="utf-8") as handle:
-            return json.load(handle)
     raise RuntimeError("Google credential parameter is not configured")
 
 

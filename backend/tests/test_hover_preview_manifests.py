@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 import unittest
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 from botocore.exceptions import ClientError
 

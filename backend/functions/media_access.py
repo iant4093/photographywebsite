@@ -611,7 +611,6 @@ def serialize_album_summary(album, *, include_admin=False):
     cover_key = album.get("coverImageUrl", "")
     cover_url = ""
     if isinstance(cover_key, str) and cover_key.startswith("https://"):
-        parsed = urllib.parse.urlsplit(cover_key)
         # Retain only legacy absolute URLs served by this configured CDN.
         if visibility == "public" and cdn_domain() and cover_key.startswith(f"https://{cdn_domain()}/"):
             cover_url = cover_key

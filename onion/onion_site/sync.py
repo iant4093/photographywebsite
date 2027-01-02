@@ -7,7 +7,6 @@ import shutil
 import subprocess
 import tempfile
 import time
-import urllib.parse
 import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path

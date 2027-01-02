@@ -1,7 +1,5 @@
 import os
 import logging
-import urllib.parse
-import uuid
 
 from hls_ladder import hls_destination_prefix, hls_is_current, hls_master_playlist_key  # noqa: F401
 from hls_ladder import SCRUB_FRAME_EDGE, SCRUB_FRAME_INTERVAL
@@ -9,7 +7,6 @@ import boto3
 from botocore.config import Config
 import exifread
 from capture_calendar import day_from_tags
-from decimal import Decimal
 
 # Initialize AWS clients lazily
 s3 = None

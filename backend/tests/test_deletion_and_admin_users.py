@@ -8,6 +8,7 @@ import delete_album
 import delete_images
 import deletion_helpers
 import edit_user
+import media_access
 import owner_helpers
 import update_image
 
@@ -17,7 +18,7 @@ ALBUM_ID = "11111111-1111-4111-8111-111111111111"
 
 class DeletionHelperTests(unittest.TestCase):
     def test_canonical_album_prefix_ignores_stored_data(self):
-        self.assertEqual(deletion_helpers.canonical_album_prefix(ALBUM_ID), f"albums/{ALBUM_ID}/")
+        self.assertEqual(media_access.canonical_album_prefix(ALBUM_ID), f"albums/{ALBUM_ID}/")
 
     def test_prefix_delete_includes_versions_and_delete_markers(self):
         paginator = Mock()

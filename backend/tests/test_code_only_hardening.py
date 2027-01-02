@@ -3,7 +3,7 @@ import base64
 import json
 import os
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import test_support  # noqa: F401
 from botocore.exceptions import ClientError
