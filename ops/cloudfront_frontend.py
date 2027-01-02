@@ -12,7 +12,6 @@ import argparse
 import base64
 import copy
 import json
-import os
 import re
 from pathlib import Path
 import subprocess
@@ -1300,7 +1299,6 @@ def main() -> int:
         for origin in config.get("Origins", {}).get("Items", []) or []
         if origin.get("Id") != PRIVATE_MEDIA_ORIGIN_ID
     ]
-    domains = {origin.get("DomainName") for origin in origins}
     website_origin = any(
         isinstance(origin.get("DomainName"), str)
         and ".s3-website" in origin["DomainName"]

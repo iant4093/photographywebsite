@@ -54,7 +54,7 @@ dry-run by default. Apply requires the guard values printed by the dry run
 ## What's in source control
 
 - `backend/template.yaml` defines the API, the Lambda functions, Cognito,
-  DynamoDB, the media bucket, the media CloudFront distribution, logs, the
+  DynamoDB, the media bucket, logs, the
   dead-letter queues and the application alarms.
 - `backend/Makefile` builds each Lambda artifact from an explicit allow-list of
   Python source files and installs pinned runtime dependencies. Local OAuth or
@@ -94,9 +94,8 @@ dry-run by default. Apply requires the guard values printed by the dry run
   optional retained monthly cost budget. An owner email passed at deploy time
   receives AWS Budgets alerts when actual or forecasted spend exceeds 100% of
   the limit. The budget is separate from website incident delivery.
-- Migration helpers cover album ownership, legacy media prefixes, GSIs, media
-  visibility tags, media-cache invalidation and Lambda log retention (see
-  [Operator scripts](#operator-scripts)).
+- Maintenance helpers cover preview and Explore rebuilds, media visibility tags
+  and Lambda log retention (see [Operator scripts](#operator-scripts)).
 - [`SECURITY_OBSERVABILITY.md`](SECURITY_OBSERVABILITY.md) defines the
   structured audit log format, the centralized Lambda log group, alert
   ownership, privacy rules, triage and rollback.
@@ -106,8 +105,7 @@ dry-run by default. Apply requires the guard values printed by the dry run
   5xx, failed async work, root activity, notification delivery failures, backup
   failures and freshness, spend) and which are only recorded in CloudWatch.
 - `observability_template.yaml` and [`OBSERVABILITY.md`](OBSERVABILITY.md) cover
-  the CloudWatch dashboard of free CloudFront metrics. `observability_preflight.py`
-  checks CloudFront monitoring-subscription ownership before a stack change.
+  the CloudWatch dashboard of free CloudFront metrics.
 
 Most scripts look up physical table, bucket, user-pool, API, distribution and
 hosted-zone IDs from the CloudFormation stack name or canonical domain passed
@@ -129,7 +127,7 @@ previews:
   recovery on, encrypted with the AWS managed DynamoDB KMS key;
 - `PreviewQueue`: SSE-SQS encryption, 14-day retention, and a dead-letter queue
   after five receives;
-- `PreviewWorkerFunction`: Node.js 22 on x86_64, reserved concurrency of two,
+- `PreviewWorkerFunction`: Node.js 24 on x86_64, reserved concurrency of two,
   SQS event-source maximum concurrency of two, and partial batch failure
   reporting;
 - a protected preview behavior with zero edge TTL, so each uncached request
@@ -253,7 +251,7 @@ public album-detail loader is the fallback. Albums marked unavailable skip that
 extra request. Deployment, verification, incidents and rollback are in
 [`HOVER_PREVIEW_MANIFESTS.md`](HOVER_PREVIEW_MANIFESTS.md).
 
-## Album QR-code reconciliation
+## Album QR codes
 
 Public albums, and unlisted albums with an active share, get a deterministic
 SVG QR code when the album moves from pending to active. The file is stored in
@@ -261,20 +259,8 @@ the album's canonical S3 prefix and uses the same `visibility` tag check as the
 rest of the album. API serializers never return a QR URL for private or
 revoked albums.
 
-`backfill_photo_api_wallpapers.py` queues preview jobs for public photos that
-do not have Photo API wallpaper JPEGs yet. It is dry-run by default and prints
-a plan count and digest. Apply needs the AWS account ID, plan count and plan
-digest from the dry run, and `--max-jobs` allows a canary. Run it before the
-edge stack switches to the JPEG-only catalog (see [`PHOTO_API.md`](PHOTO_API.md)).
-
-`backfill_album_qr_codes.py` adds QR codes to older eligible albums. It is
-dry-run by default and prints aggregate counts plus a deterministic plan
-digest. It never prints album IDs, titles, share codes or object keys. Apply
-needs the AWS account ID, plan count, plan digest and the
-`APPLY_ALBUM_QR_BACKFILL` confirmation from the dry run. Each repair writes a
-pending-tagged object, commits its DynamoDB key only if the visibility and
-share state are unchanged, and then sets the final public or unlisted tag. Run
-the dry run again after apply and check that `plannedRepairCount` is zero.
+Saving an album's details also writes its QR code if it is missing or its link
+changed.
 
 ## Album ZIP retention
 
@@ -313,11 +299,8 @@ output.
   stored prefixes are not valid input for authorization or deletion.
 - All four album GSIs (`ShareCodeIndex`, `VisibilityCreatedAtIndex`,
   `VisibilityCreatedAtSummaryIndex`, `OwnerSubCreatedAtIndex`) and the migrated
-  owner IDs must stay active. Run `check_album_indexes.py` (read-only) before
-  any related data or template change.
-- The legacy-prefix and owner backfill tools are kept for aggregate audits and
-  recovery. Don't rerun an apply against migrated data without a fresh dry run,
-  matching record count and digest guards, and a recovery check.
+  owner IDs must stay active. Check that each index is `ACTIVE` with
+  `aws dynamodb describe-table` before any related data or template change.
 - Production provider credentials are referenced by their encrypted SSM
   SecureString parameter names. The old plaintext parameters are retired, and
   the rate-limit HMAC value
@@ -336,8 +319,8 @@ validation are in [`SECURITY_OBSERVABILITY.md`](SECURITY_OBSERVABILITY.md).
 ## Media privacy
 
 Media objects carry `visibility` tags. The media bucket blocks public access
-and denies non-TLS requests. The bucket policy denies the media distribution
-any object not tagged `public`, including responsive previews.
+and denies non-TLS requests. The public media access point denies any
+object not tagged `public`, including responsive previews.
 The frontend distribution can read `albums/*` only through the signed-cookie
 `private-media/*` behavior described in [`PRIVATE_MEDIA.md`](PRIVATE_MEDIA.md).
 The legacy tagging helper (`tag_existing_media.py`) is for aggregate audits and
@@ -437,8 +420,8 @@ against traffic, privacy and cost.
 
 - DNSSEC is not enabled (see [DNSSEC](#dnssec)). Enabling it adds a
   customer-managed KMS key with an ongoing key and request cost.
-- The retained CloudFront WAF web ACL is attached to both the frontend and the
-  media distribution. It has four rules ($9 a month with the ACL): a site-wide
+- The retained CloudFront WAF web ACL is attached to the frontend distribution.
+  It has four rules ($9 a month with the ACL): a site-wide
   per-IP limit of 5,000 requests per 5 minutes, a per-IP limit of 30 signed
   downloads or ZIPs per 5 minutes (both BLOCK), plus the AWS known-bad-inputs
   and Amazon IP reputation managed groups with their default actions. Request sampling is
@@ -509,14 +492,10 @@ reported by the dry run.
 | `dns_hardening.py` | CAA and `www` alias records |
 | `front_door_preflight.py` | Read-only CloudFront/WAF/API boundary check |
 | `ci_bootstrap_preflight.py` | Read-only OIDC bootstrap stack check ([`CI_CD.md`](CI_CD.md)) |
-| `observability_preflight.py` | Read-only CloudFront monitoring-subscription ownership check |
 | `security_preflight.py`, `security_budget_preflight.py` | Read-only account-security and budget stack inventory |
-| `disable_inspector_lambda_scanning.py` | Disables paid Inspector Lambda and Lambda code scanning, behind guards |
 | `backfill_preview_v3.py` | Responsive-preview backfill |
 | `backfill_explore_metadata.py`, `backfill_explore_index.py` | Explore metadata jobs and materialized-index reconciliation |
-| `backfill_album_qr_codes.py` | Adds QR codes to older eligible albums |
-| `backfill_album_owner_sub.py`, `backfill_legacy_media_prefix.py`, `tag_existing_media.py` | Migration and audit tools for owner IDs, legacy prefixes and visibility tags |
-| `check_album_indexes.py` | Read-only album GSI readiness |
+| `tag_existing_media.py` | Audits and repairs the visibility tags on stored media |
 | `cognito_passkey_settings.py` | Makes verified passkeys count as multi-factor in the user pool. CloudFormation doesn't reliably apply this setting, so run it with `--apply` after the first passkey release and after any release that changes `UserPool` |
 | `set_lambda_log_retention.py` | Retention on Lambda-created log groups |
 | `reconcile_durable_work.py`, `sweep_comparison_previews.py`, `recovery_reconstruction.py` | Durable-work repair, comparison-orphan cleanup, offline restore filter ([`MAINTENANCE_AND_RECOVERY.md`](MAINTENANCE_AND_RECOVERY.md)) |

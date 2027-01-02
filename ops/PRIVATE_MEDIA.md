@@ -124,8 +124,8 @@ On a replacement distribution, first update the literal distribution ID
 `AllowFrontendDistributionPrivateMediaReads` bucket policy statement and the
 cache-invalidation worker's `cloudfront:CreateInvalidation` resource) and the
 `DEFAULT_FRONTEND_DISTRIBUTION_ID` constants in
-`backend/functions/cache_invalidation.py`, `ops/backfill_explore_index.py` and
-`ops/backfill_album_qr_codes.py`, and the tests that assert them.
+`backend/functions/cache_invalidation.py` and `ops/backfill_explore_index.py`,
+and the tests that assert them.
 
 1. Release the backend template with `PRIVATE_MEDIA_DELIVERY: 'false'`. Check
    that the stack has every resource above and that the SSM parameter exists as
