@@ -138,11 +138,18 @@ void main() {
     float normalizedLuma = originalLuma / 255.0;
     // Levels off where adjustments.js does.
     float highlightPeak = u_lightA.z < 0.0 ? min(normalizedLuma, -102.0 / u_lightA.z) : normalizedLuma;
-    float tonalLift = u_lightA.w * pow(1.0 - normalizedLuma, 2.0) * 1.25
+    float tonalLift = u_lightA.w * (1.0 - normalizedLuma) * (1.0 - normalizedLuma) * 1.25
         + u_lightB.y * (1.0 - normalizedLuma) * 0.65
         + u_lightA.z * pow(highlightPeak, 2.0) * 1.25
         + u_lightB.x * normalizedLuma * 0.65
         - (normalizedLuma - highlightPeak) * 255.0;
+    float pull = u_lightA.z + min(0.0, u_lightA.w);
+    if (normalizedLuma > 1.0 && pull < 0.0) {
+        float ends = min(0.0, (u_lightB.x - u_lightB.y) * 0.65);
+        float held = min(normalizedLuma, max(1.0, (255.0 + ends - 2.5 * min(0.0, u_lightA.w)) / (-2.5 * pull)));
+        tonalLift = max(tonalLift, u_lightA.w * (1.0 - held) * (1.0 - held) * 1.25 + u_lightB.y * (1.0 - held) * 0.65
+            + u_lightA.z * held * held * 1.25 + u_lightB.x * held * 0.65 - (normalizedLuma - held) * 255.0);
+    }
     color += tonalLift;
 
     float contrast = (1.0 + u_lightA.y / 100.0) * (1.0 + u_color.w / 180.0);

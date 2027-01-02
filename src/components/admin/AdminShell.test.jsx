@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -8,6 +8,7 @@ vi.mock('../../context/auth', () => ({ useAuth: () => auth }))
 vi.mock('../../utils/adminRouteLoaders', () => loaders)
 
 import AdminShell from './AdminShell'
+import { resizableScreen } from '../../test/resizableScreen'
 import { useLeaveGuard } from '../../hooks/useLeaveGuard'
 
 function UploadingPage() {
@@ -77,6 +78,16 @@ describe('admin shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
     fireEvent.click(screen.getByRole('link', { name: 'Overview' }))
     expect(container.querySelector('.admin-shell')).not.toHaveAttribute('data-menu-open')
+  })
+
+  it('closes the phone menu and frees the page when it becomes wide', () => {
+    const screenWidth = resizableScreen('(min-width: 900px)')
+    const { container } = shell()
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    expect(document.body.style.overflow).toBe('hidden')
+    act(() => screenWidth.setWide(true))
+    expect(container.querySelector('.admin-shell')).not.toHaveAttribute('data-menu-open')
+    expect(document.body.style.overflow).toBe('')
   })
 
   it('limits navigation to security until two-factor is set up', () => {

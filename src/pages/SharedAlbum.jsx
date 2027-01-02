@@ -139,6 +139,7 @@ export default function SharedAlbum({ theme = 'light' }) {
                 resetLightbox()
                 setFailure({ code, securityCheck: false, message: err.message })
             } else {
+                mediaErrorReported.current = false
                 setMediaError('Some photo links expired and could not be refreshed. Check your connection and try again.')
             }
             // The refresh hook tries again after a failure.

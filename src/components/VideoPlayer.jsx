@@ -72,7 +72,8 @@ export default function VideoPlayer({ videoInfo, autoplay = true, controls = tru
         let accessEnd = null
         const reportRawError = () => {
             if (disposed) return
-            if (accessEnd && Date.now() >= accessEnd) setRefused({ source: rawUrl, expiresAt: accessEnd })
+            // Access ends on the server's clock, and this device's may run behind.
+            if (accessEnd && Date.now() >= accessEnd - 30_000) setRefused({ source: rawUrl, expiresAt: accessEnd })
             onMediaErrorRef.current?.()
         }
 
