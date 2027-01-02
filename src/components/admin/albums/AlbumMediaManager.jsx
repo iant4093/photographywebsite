@@ -93,7 +93,7 @@ export default function AlbumMediaManager({
     album, type, items, loading, nextCursor, loadingMore, onLoadMore, onClose,
     addFilesRef, addCount, uploading, uploadProgress, onPhotoFiles, onVideoFiles, addingVideoFiles, onVideoTimeChange, onAdd,
     savingFavorites, onOpenPhoto, onSetCover, onToggleFavorite, onRemove,
-    editingThumbKey, setEditingThumbKey, editingThumbTime, setEditingThumbTime, onScrubberVideo, updatingThumb, onSaveThumb,
+    editingThumbKey, setEditingThumbKey, editingThumbTime, setEditingThumbTime, onScrubberVideo, onScrubberRefused, updatingThumb, onSaveThumb,
 }) {
     const isVideo = type === 'video'
     const noun = isVideo ? 'videos' : 'photos'
@@ -140,6 +140,7 @@ export default function AlbumMediaManager({
                                 key={i}
                                 file={vf.file}
                                 time={vf.time}
+                                disabled={uploading}
                                 onTimeChange={(val) => onVideoTimeChange(i, val)}
                             />
                         ))}
@@ -199,10 +200,12 @@ export default function AlbumMediaManager({
                                 </button>
                             </div>
                             <VideoThumbnailFromUrl
+                                key={editingThumbKey}
                                 videoUrl={mediaDisplayUrl(editingItem)}
                                 time={editingThumbTime}
                                 onTimeChange={setEditingThumbTime}
                                 onVideoRef={onScrubberVideo}
+                                onRefused={onScrubberRefused}
                             />
                             <div className="admin-albums-actions">
                                 <button type="button" className="admin-button is-primary" onClick={() => onSaveThumb(editingItem)} disabled={updatingThumb}>

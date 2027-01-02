@@ -102,7 +102,53 @@ describe('bounded, resumable media uploads', () => {
         expect((await finish(options.session.run(options))).error.message).toMatch(/incomplete/)
     })
 
-    it('can retry authorization/preparation errors and freezes a save retry without uploading again', async () => {
+    it('saves the edited details after a save without an answer, whether or not it had arrived', async () => {
+        const lost = Object.assign(new Error('lost'), { code: 'NETWORK_ERROR' })
+        const conflict = Object.assign(new Error('conflict'), { status: 409 })
+        const first = { title: 'A', visibility: 'public' }
+        const second = { title: 'B', visibility: 'private' }
+        const third = { title: 'C', visibility: 'private' }
+        // `stored` is the request the server knows the album by.
+        const attempt = (session, body, { stored, failure } = {}) => {
+            const sent = []
+            const create = vi.fn(async (next) => {
+                sent.push(next.title)
+                if (failure) throw failure
+                if (stored && stored !== next) throw conflict
+                return { saved: next.title }
+            })
+            const update = vi.fn(async () => ({ updated: body.title }))
+            return session.commit(body, { create, update }).then(value => ({ value, sent }), error => ({ error, sent }))
+        }
+
+        // It never arrived: only the new details are sent.
+        let { session } = setup()
+        expect(await attempt(session, first, { failure: lost })).toMatchObject({ error: lost })
+        expect(await attempt(session, second)).toEqual({ value: { saved: 'B' }, sent: ['B'] })
+
+        // It arrived: the album is found again and changed, after several tries too.
+        session = setup().session
+        await attempt(session, first, { failure: lost })
+        await attempt(session, second, { failure: { status: 504 } })
+        expect(await attempt(session, third, { stored: second })).toEqual({ value: { updated: 'C' }, sent: ['C', 'A', 'B'] })
+
+        // Pressing save again with nothing edited repeats the same request.
+        session = setup().session
+        await attempt(session, first, { failure: lost })
+        expect(await attempt(session, { ...first }, { failure: conflict })).toMatchObject({ error: conflict, sent: ['A'] })
+        expect(await attempt(session, second, { stored: first })).toEqual({ value: { updated: 'B' }, sent: ['B', 'A'] })
+
+        // Refused details are forgotten, an unanswered save is not.
+        session = setup().session
+        await attempt(session, first, { failure: lost })
+        await attempt(session, second, { failure: { status: 400 } })
+        expect(await attempt(session, third, { stored: first })).toEqual({ value: { updated: 'C' }, sent: ['C', 'A'] })
+
+        // Without an earlier save a conflict is shown as it is.
+        expect(await attempt(setup().session, first, { failure: conflict })).toMatchObject({ error: conflict, sent: ['A'] })
+    })
+
+    it('can retry authorization/preparation errors without uploading again', async () => {
         const options = setup()
         options.prepare.mockRejectedValueOnce(new Error('decode'))
         expect((await finish(options.session.run(options))).error.message).toBe('decode')
@@ -112,12 +158,6 @@ describe('bounded, resumable media uploads', () => {
         const previous = api.uploadFileToS3.mock.calls.length
         expect((await finish(options.session.run(options))).value).toHaveLength(1)
         expect(api.uploadFileToS3).toHaveBeenCalledTimes(previous)
-        expect(options.session.commitBody({ visibility: 'private' })).toEqual({ visibility: 'private' })
-        expect(options.session.commitBody({ visibility: 'public' })).toEqual({ visibility: 'private' })
-        options.session.rejectCommit({ status: 503 })
-        expect(options.session.commitBody({ visibility: 'public' })).toEqual({ visibility: 'private' })
-        options.session.rejectCommit({ status: 400 })
-        expect(options.session.commitBody({ visibility: 'public' })).toEqual({ visibility: 'public' })
         expect(options.session.matches(options.files)).toBe(true)
         expect(options.session.matches(entries())).toBe(false)
         expect(options.session.matches(options.files, 'different-album')).toBe(false)

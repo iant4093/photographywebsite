@@ -632,6 +632,8 @@ class DataProtectionTests(unittest.TestCase):
             "DeleteImagesFunction",
         ):
             self.assertIn("s3:GetObject", resource_block(logical_id))
+        # S3 answers GetObjectAttributes only to a role that may read the object.
+        self.assertRegex(resource_block("GetUploadUrlFunction"), r"- s3:GetObject\n")
         bucket = resource_block("ImagesBucket")
         self.assertIn("AllowedOrigins:\n              - !Ref FrontendUrl", bucket)
         self.assertIn(

@@ -11,7 +11,7 @@ import '../components/admin/upload/upload.css'
 import { useAuth } from '../context/auth'
 import { useLeaveGuard } from '../hooks/useLeaveGuard'
 import { useUploadProgress } from '../hooks/useUploadProgress'
-import { createAlbum } from '../utils/adminApi'
+import { createAlbum, updateAlbum } from '../utils/adminApi'
 import { albumPath } from '../utils/albumRoutes'
 import { currentLocalDateInputValue } from '../utils/date'
 import { createMediaUploadSession, UPLOAD_RETRY_HINT } from '../utils/mediaUpload'
@@ -244,7 +244,7 @@ function UploadForm({ type, initialClient, onBusyChange }) {
             if (problem) throw new Error(problem)
             const isPrivate = details.visibility === 'private'
             const publishAt = isScheduled(details) ? publishAtIso(details.publishValue) : null
-            const createdAlbum = await createAlbum(token, session.commitBody({
+            const body = {
                 albumId,
                 uploadRequestId: albumId,
                 // Video albums tell the backend to start transcoding.
@@ -265,7 +265,19 @@ function UploadForm({ type, initialClient, onBusyChange }) {
                 isShared: !publishAt && details.visibility === 'unlisted',
                 ...(publishAt ? { publishAt } : {}),
                 backupToGoogleDrive: details.backupToGoogleDrive,
-            }))
+            }
+            const createdAlbum = await session.commit(body, {
+                create: next => createAlbum(token, next),
+                update: () => updateAlbum(token, albumId, {
+                    title: body.title,
+                    description: body.description,
+                    category: body.category,
+                    createdAt: body.createdAt,
+                    visibility: body.visibility,
+                    ...(isPrivate ? { ownerEmail: body.ownerEmail } : {}),
+                    ...(body.visibility === 'unlisted' ? { isShared: body.isShared, publishAt } : {}),
+                }),
+            })
             uploadSession.current = null
 
             const createdId = createdAlbum?.albumId || albumId
@@ -287,7 +299,6 @@ function UploadForm({ type, initialClient, onBusyChange }) {
             setScheduled(false)
             setPublishValue(defaultPublishValue())
         } catch (err) {
-            uploadSession.current?.rejectCommit(err)
             setError(err.message || 'Upload failed.')
         } finally {
             transfer.stop()
@@ -389,6 +400,7 @@ function UploadForm({ type, initialClient, onBusyChange }) {
                                         <VideoThumbnailScrubber
                                             file={entry.file}
                                             time={entry.time}
+                                            disabled={uploading}
                                             onTimeChange={(value) => handleTimeChange(index, value)}
                                         />
                                     ) : (

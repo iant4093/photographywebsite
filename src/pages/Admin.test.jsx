@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
-  requestUploadUrls: vi.fn(), uploadFileToS3: vi.fn(), createAlbum: vi.fn(), listUsers: vi.fn(), fetchAllAlbums: vi.fn(), createUser: vi.fn(),
+  requestUploadUrls: vi.fn(), uploadFileToS3: vi.fn(), createAlbum: vi.fn(), updateAlbum: vi.fn(), listUsers: vi.fn(), fetchAllAlbums: vi.fn(), createUser: vi.fn(),
 }))
 const auth = vi.hoisted(() => ({ getIdToken: vi.fn() }))
 const media = vi.hoisted(() => ({ processImage: vi.fn(), processVideo: vi.fn() }))
@@ -102,13 +102,64 @@ describe('Admin photo upload', () => {
     expect(await screen.findByText('Save timed out')).toBeInTheDocument()
     const firstBody = api.createAlbum.mock.calls[0][1]
     auth.getIdToken.mockResolvedValue('refreshed-token')
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Changed after timeout' } })
     fireEvent.submit(container.querySelector('form'))
     expect(await screen.findByText('Album created.')).toBeInTheDocument()
     expect(api.uploadFileToS3).toHaveBeenCalledTimes(2)
     expect(api.requestUploadUrls).toHaveBeenCalledTimes(1)
     expect(api.createAlbum.mock.calls[1]).toEqual(['refreshed-token', firstBody])
     expect(firstBody.uploadRequestId).toBe(firstBody.albumId)
+  })
+
+  it.each([false, true])('gives an album to the client chosen after a lost public save (saved before: %s)', async (saved) => {
+    api.createAlbum.mockRejectedValueOnce(new Error('Save timed out'))
+    const { container } = mounted()
+    populate(container, [new File(['one'], 'one.jpg', { type: 'image/jpeg' })])
+    fireEvent.submit(container.querySelector('form'))
+    expect(await screen.findByText('Save timed out')).toBeInTheDocument()
+    const firstBody = api.createAlbum.mock.calls[0][1]
+    expect(firstBody).toMatchObject({ title: 'Summer & Light', visibility: 'public' })
+
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'For the client' } })
+    fireEvent.click(audience('One client'))
+    const client = await screen.findByRole('combobox', { name: 'Client' })
+    fireEvent.click(client)
+    await screen.findByRole('option', { name: 'client@example.com' })
+    selectChoice(client, 'client@example.com')
+    if (saved) {
+      api.createAlbum.mockRejectedValueOnce(Object.assign(new Error('Album already exists'), { status: 409 }))
+      api.updateAlbum.mockResolvedValue({ albumId: firstBody.albumId, visibility: 'private' })
+    }
+    fireEvent.submit(container.querySelector('form'))
+    expect(await screen.findByText('Album created.')).toBeInTheDocument()
+    expect(api.createAlbum.mock.calls[1][1]).toMatchObject({
+      title: 'For the client', visibility: 'private', ownerEmail: 'client@example.com', isShared: false,
+    })
+    expect(api.uploadFileToS3).toHaveBeenCalledTimes(2)
+    if (saved) {
+      expect(api.createAlbum.mock.calls[2][1]).toEqual(firstBody)
+      expect(api.updateAlbum.mock.calls).toEqual([['admin-token', firstBody.albumId, {
+        title: 'For the client', description: 'A trip', category: 'Travel', createdAt: firstBody.createdAt,
+        visibility: 'private', ownerEmail: 'client@example.com',
+      }]])
+    } else {
+      expect(api.createAlbum).toHaveBeenCalledTimes(2)
+      expect(api.updateAlbum).not.toHaveBeenCalled()
+    }
+  })
+
+  it('shows the share link when a lost public save is changed to link only', async () => {
+    api.createAlbum
+      .mockRejectedValueOnce(new Error('Save timed out'))
+      .mockRejectedValueOnce(Object.assign(new Error('Album already exists'), { status: 409 }))
+    api.updateAlbum.mockResolvedValue({ albumId: 'created', shareCode: 'late-share' })
+    const { container } = mounted()
+    populate(container, [new File(['one'], 'one.jpg', { type: 'image/jpeg' })])
+    fireEvent.submit(container.querySelector('form'))
+    expect(await screen.findByText('Save timed out')).toBeInTheDocument()
+    fireEvent.click(audience('Link only'))
+    fireEvent.submit(container.querySelector('form'))
+    expect(await screen.findByText(`${window.location.origin}/sharedalbum/late-share`)).toBeInTheDocument()
+    expect(api.updateAlbum.mock.calls[0][2]).toMatchObject({ visibility: 'unlisted', isShared: true, publishAt: null })
   })
 
   it('saves what the form says once the files are up, not what it said before', async () => {
@@ -618,6 +669,22 @@ describe('Admin video upload (?type=video)', () => {
       coverImageUrl: 'albums/12345678-abcd-4567-8901-123456789012/thumbnail/server.jpg',
       images: [expect.objectContaining({ rawKey: 'albums/12345678-abcd-4567-8901-123456789012/original/server.jpg' })],
     }))
+  })
+
+  it('locks the thumbnail sliders while the upload uses their times', async () => {
+    let finish
+    media.processVideo.mockImplementationOnce(() => new Promise((resolve, reject) => { finish = reject }))
+    const { container } = videoMounted()
+    populateVideo(container, [new File(['film'], 'clip.mp4', { type: 'video/mp4' })])
+    const range = screen.getByRole('slider', { name: 'Thumbnail time for clip.mp4' })
+    fireEvent.change(range, { target: { value: '4' } })
+    expect(range).toBeEnabled()
+    fireEvent.submit(container.querySelector('form'))
+    await waitFor(() => expect(media.processVideo).toHaveBeenCalledWith(expect.any(File), 4))
+    expect(range).toBeDisabled()
+    await act(async () => finish(new Error('Could not read the video')))
+    expect(await screen.findByText('Could not read the video')).toBeInTheDocument()
+    expect(range).toBeEnabled()
   })
 
   it('uses the default scrubber range before metadata and can return to public visibility', async () => {

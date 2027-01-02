@@ -94,6 +94,36 @@ describe('multipart video uploads', () => {
         expect(complete).toHaveBeenCalledOnce()
     })
 
+    it('sends six parts at most at a time across every video, and keeps going when one fails', async () => {
+        let answered = 0
+        let most = 0
+        class CountedXHR extends TestXHR {
+            constructor() {
+                super()
+                const send = this.send
+                this.send = blob => { send(blob); most = Math.max(most, requests.length - answered) }
+            }
+        }
+        vi.stubGlobal('XMLHttpRequest', CountedXHR)
+        statusFor = url => { answered += 1; return new URL(url).hostname === 'broken.test' ? 400 : 200 }
+        const upload = (host = 's3.test') => {
+            const file = new File(['abcdefghijklmnopqrstuvwxy'], 'render.mp4', { type: 'video/mp4' })
+            const signParts = async numbers => ({ expiresIn: 300, parts: numbers.map(partNumber => ({ partNumber, uploadUrl: `https://${host}/${partNumber}?g=1` })) })
+            return uploadMultipartToS3(file, plan(file, 2), { signParts, complete: async () => ({ done: true }) })
+                .catch(error => error.code)
+        }
+        for (const expected of [
+            ['s3.test', 'broken.test', 's3.test', 's3.test', 's3.test'],
+            ['s3.test', 's3.test'],
+        ]) {
+            const results = Promise.all(expected.map(upload))
+            await vi.runAllTimersAsync()
+            expect(await results).toEqual(expected.map(host => (host === 's3.test' ? { done: true } : 'UPLOAD_FAILED')))
+            expect(most).toBe(6)
+            most = 0
+        }
+    })
+
     it('refuses a plan that does not match the file', async () => {
         const file = new File(['0123456789'], 'render.mp4', { type: 'video/mp4' })
         await expect(uploadMultipartToS3(file, { uploadId: 'u', partSize: 4, partCount: 2 }, {
