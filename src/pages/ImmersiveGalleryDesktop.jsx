@@ -8,6 +8,7 @@ import { Link } from 'react-router'
 import * as THREE from 'three'
 import { isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhotoThemeFor } from '../utils/museumPhotoRooms'
 import { museumSpeedTestWanted } from '../utils/museumSpeedTest'
+import { letGoOfPixels } from '../utils/museumPixels'
 import { museumCurtainPush } from '../components/museum/museumAvatarCompany'
 import { MuseumPhotoRoom, museumPhotoRoomWarmup, preloadMuseumPhotoTheme, wantMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
 import { setMuseumKitRenderer } from '../components/museum/photoRooms/kitRenderer'
@@ -710,6 +711,8 @@ function runCoverUploadQueue() {
                 coverUploadsDuringInteraction += 1
             }
             markCoverTextureUploaded(next.gl, next.texture)
+            // (Prints and the photographs in their rooms are measured by whoever asked for them.)
+            if (next.texture.userData.museumCacheKey) letGoOfPixels(next.texture)
         }
         next.resolve(next.texture)
     } catch (cause) {
@@ -744,9 +747,19 @@ function rejectQueuedCoverUpload(index, reason) {
 
 function invalidateRendererCoverUploads(gl) {
     rendererUploadGenerations.set(gl, rendererUploadGeneration(gl) + 1)
-    coverTextureCache.forEach(texture => {
-        texture.needsUpdate = true
+    coverTextureCache.forEach((texture, key) => {
+        if (!texture.userData.pixelsGone) {
+            texture.needsUpdate = true
+            return
+        }
+        // Nothing left here to send again: whoever shows it next loads it.
+        coverTextureCache.delete(key)
+        texture.userData.museumDisposed = true
+        texture.dispose()
     })
+    // (Nor of the lettering: that is written anew.)
+    labelTextureCache.forEach(texture => texture.dispose())
+    labelTextureCache.clear()
     for (let index = coverUploadQueue.length - 1; index >= 0; index -= 1) {
         const job = coverUploadQueue[index]
         if (job.gl !== gl) continue
@@ -1807,6 +1820,7 @@ function getLabelTexture(title, subtitle = '', { width = 1024, height = 256, dar
     next.magFilter = THREE.LinearFilter
     next.anisotropy = 2
     next.needsUpdate = true
+    next.onUpdate = letGoOfPixels
     if (!photoPlaque) labelTextureCache.set(key, next)
     return next
 }
@@ -1873,6 +1887,7 @@ function createRoomPlaqueBatch(paintings) {
     texture.magFilter = THREE.LinearFilter
     texture.anisotropy = 3
     texture.needsUpdate = true
+    texture.onUpdate = letGoOfPixels
     return { geometry, texture }
 }
 
@@ -1998,6 +2013,7 @@ function createRoomPlaceholderBatch(paintings) {
     texture.magFilter = THREE.LinearFilter
     texture.anisotropy = 1
     texture.needsUpdate = true
+    texture.onUpdate = letGoOfPixels
     return { geometry, texture }
 }
 

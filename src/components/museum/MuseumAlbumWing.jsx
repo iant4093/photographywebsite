@@ -10,6 +10,7 @@ import { albumFrameGeometry, albumPhotoPlaque } from '../../utils/museumAlbumFra
 import { museumFrameStyle } from '../../utils/museumFrameStyles'
 import { applyPaintingRipple } from '../../utils/museumPaintingRipple'
 import { createMuseumDecodeQueue } from '../../utils/museumDecodeQueue'
+import { letGoOfPixels } from '../../utils/museumPixels'
 import { InstancedPlants, InstancedRoomBenches, InstancedWallSconces, MuseumDisplayBatch, MuseumBayGarlands, MuseumCentreRugs } from './MuseumDressing'
 import { MuseumExhibitProps, MuseumPlantRustle } from './MuseumGalleryProps'
 import MuseumChandeliers from './MuseumChandeliers'
@@ -101,6 +102,8 @@ function usePrintTexture(image, maxEdge, detail, loadImage, uploadTexture, reque
                     texture.needsUpdate = true
                     await uploadTexture(gl, texture, maxEdge, detail || priority, controller.signal)
                     if (controller.signal.aborted) return
+                    letGoOfPixels(texture)
+                    bitmap = null
                     setPrint({ texture, aspect })
                     requestFrames(2)
                     return

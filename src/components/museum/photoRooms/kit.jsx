@@ -41,8 +41,8 @@ float kitFbm(vec3 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 5; i++)
 const textures = new Map()
 
 // A texture painted once on a canvas (stone, tarmac, panels, signs) and kept
-// for the session. `draw(context, size, random)` paints it; the canvas stays
-// on `texture.userData.canvas`.
+// for the session. `draw(context, size, random)` paints it; what it was painted
+// on can be had from `texture.userData.canvas`.
 //
 // Drawing only records commands: the canvas is rasterised when it is first
 // read, which for a big blurred texture takes 100 ms or more. So the pixels
@@ -69,13 +69,14 @@ export function paintedTexture(key, size, draw, { repeat = [1, 1], color = true,
     const context = canvas.getContext('2d')
     draw(context, size, seeded(seed))
     const texture = new THREE.Texture(canvas)
-    texture.userData.canvas = canvas
+    Object.assign(texture.userData, { canvas, size })
     const placeholder = typeof createImageBitmap === 'function' ? pendingImage() : null
     if (placeholder) {
         texture.image = placeholder
         texture.userData.ready = createImageBitmap(canvas, { imageOrientation: 'flipY' }).then(bitmap => {
             texture.image = bitmap
             texture.flipY = false
+            letGoOfCanvas(texture, canvas, bitmap)
         }, () => {
             texture.image = canvas
         }).then(() => {
@@ -90,6 +91,25 @@ export function paintedTexture(key, size, draw, { repeat = [1, 1], color = true,
     if (color) texture.colorSpace = THREE.SRGBColorSpace
     textures.set(id, texture)
     return texture
+}
+
+// Once the picture has its pixels the canvas is only the same ones again, and a
+// phone has room for so many canvases and no more: a few rooms' worth reached it.
+// Whoever paints something else from it gets a fresh one, painted from the picture.
+function letGoOfCanvas(texture, canvas, bitmap) {
+    const { width, height } = canvas
+    canvas.width = canvas.height = 0
+    Object.defineProperty(texture.userData, 'canvas', { configurable: true, get: () => {
+        const again = document.createElement('canvas')
+        again.width = width
+        again.height = height
+        const context = again.getContext('2d')
+        // (It lies upside down, as the graphics card wants it.)
+        context.setTransform(1, 0, 0, -1, 0, height)
+        context.drawImage(bitmap, 0, 0)
+        context.resetTransform()
+        return again
+    } })
 }
 
 // Surface relief for a painted texture: a normal map from its brightness
@@ -168,7 +188,7 @@ export function reliefMaps(texture, { strength = 2.2, roughness = [0.95, 0.6], i
     if (reliefs.has(id)) return reliefs.get(id)
     const renderer = kitRenderer
     if (!renderer) return { roughness: one ? roughness : (roughness[0] + roughness[1]) / 2 }
-    const size = Math.min(512, (texture.userData.canvas ?? texture.image)?.width ?? 512)
+    const size = Math.min(512, texture.userData.size ?? texture.image?.width ?? 512)
     const target = clear => {
         const next = new THREE.WebGLRenderTarget(size, size, {
             wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: true,
@@ -222,6 +242,7 @@ export function blurredLayer(context, size, blur, draw) {
     context.filter = `blur(${blur}px)`
     for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) context.drawImage(layer, dx, dy)
     context.restore()
+    layer.width = layer.height = 0
 }
 
 // Speckled, blotchy noise for stone, gravel, snow, sand and bark.
