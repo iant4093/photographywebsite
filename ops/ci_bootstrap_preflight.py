@@ -16,7 +16,8 @@ OIDC_URL = f"https://{OIDC_HOST}"
 OIDC_AUDIENCE = "sts.amazonaws.com"
 ACCOUNT_PATTERN = re.compile(r"^[0-9]{12}$")
 STACK_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,127}$")
-MULTIPLAYER_PARAMETER_NAME = "/ian-photography/multiplayer/cloudflare-api-token"
+MULTIPLAYER_SECRET_NAME = "ian-photography/multiplayer/cloudflare-api-token"
+AWS_MANAGED_SECRETS_KEYS = {None, "", "alias/aws/secretsmanager"}
 
 
 def provider_inventory(response: dict[str, Any], account_id: str) -> list[str]:
@@ -32,18 +33,23 @@ def provider_inventory(response: dict[str, Any], account_id: str) -> list[str]:
     return sorted(set(matches))
 
 
-def validate_multiplayer_parameter(response: dict[str, Any]) -> dict[str, Any]:
-    """Check parameter metadata only; DescribeParameters never returns the value."""
-    found = [item for item in response.get("Parameters") or [] if isinstance(item, dict) and item.get("Name") == MULTIPLAYER_PARAMETER_NAME]
-    if len(found) != 1:
-        raise SystemExit("Refusing preflight: the multiplayer token parameter does not exist.")
-    if found[0].get("Type") != "SecureString":
-        raise SystemExit("Refusing preflight: the multiplayer token parameter is not encrypted.")
-    if found[0].get("KeyId") != "alias/aws/ssm":
-        raise SystemExit("Refusing preflight: the multiplayer token parameter must use the AWS-managed aws/ssm key.")
-    if found[0].get("Tier", "Standard") != "Standard":
-        raise SystemExit("Refusing preflight: the multiplayer token parameter must use the free Standard tier.")
-    return {"multiplayerToken": "present"}
+def validate_multiplayer_secret(details: dict[str, Any], account_id: str) -> dict[str, Any]:
+    """Check secret metadata only; DescribeSecret never returns the value."""
+    arn = details.get("ARN")
+    if details.get("Name") != MULTIPLAYER_SECRET_NAME or not isinstance(arn, str) or (
+        not arn.startswith(f"arn:aws:secretsmanager:us-west-2:{account_id}:secret:{MULTIPLAYER_SECRET_NAME}-")
+    ):
+        raise SystemExit("Refusing preflight: the multiplayer token secret has an unexpected name or location.")
+    if details.get("DeletedDate"):
+        raise SystemExit("Refusing preflight: the multiplayer token secret is scheduled for deletion.")
+    key = details.get("KmsKeyId")
+    if key not in AWS_MANAGED_SECRETS_KEYS and not str(key).endswith(":alias/aws/secretsmanager"):
+        raise SystemExit("Refusing preflight: the multiplayer token secret must use the AWS-managed aws/secretsmanager key.")
+    stages = details.get("VersionIdsToStages") or {}
+    if not any("AWSCURRENT" in (labels or []) for labels in stages.values()):
+        raise SystemExit("Refusing preflight: the multiplayer token secret has no current value.")
+    tags = {item.get("Key"): item.get("Value") for item in details.get("Tags") or [] if isinstance(item, dict)}
+    return {"multiplayerSecret": "present", "multiplayerSecretTagged": tags.get("Application") == "IanTruongPhotography"}
 
 
 def validate_preflight(
@@ -54,7 +60,7 @@ def validate_preflight(
     stack_name: str,
     region: str,
     profile: str | None,
-    check_multiplayer_token: bool = False,
+    check_multiplayer_secret: bool = False,
 ) -> dict[str, Any]:
     if region != "us-west-2":
         raise SystemExit("Refusing preflight: region must be us-west-2.")
@@ -98,14 +104,15 @@ def validate_preflight(
     else:
         raise SystemExit("Refusing preflight: provider mode must be create or use-existing.")
 
-    token: dict[str, Any] = {}
-    if check_multiplayer_token:
-        token = validate_multiplayer_parameter(aws_json([
-            "ssm", "describe-parameters", "--parameter-filters", f"Key=Name,Values={MULTIPLAYER_PARAMETER_NAME}",
-        ], profile, region))
+    secret: dict[str, Any] = {}
+    if check_multiplayer_secret:
+        secret = validate_multiplayer_secret(
+            aws_json(["secretsmanager", "describe-secret", "--secret-id", MULTIPLAYER_SECRET_NAME], profile, region),
+            account_id,
+        )
 
     return {
-        **token,
+        **secret,
         "accountId": account_id,
         "bootstrapStackName": stack_name,
         "defaultBranch": "main",
@@ -127,9 +134,9 @@ def main() -> int:
     parser.add_argument("--region", default="us-west-2")
     parser.add_argument("--profile")
     parser.add_argument(
-        "--check-multiplayer-token",
+        "--check-multiplayer-secret",
         action="store_true",
-        help="Also confirm the Cloudflare deploy token parameter exists (metadata only, never the value).",
+        help="Also confirm the Cloudflare deploy token secret exists (metadata only, never the value).",
     )
     args = parser.parse_args()
     result = validate_preflight(
@@ -139,7 +146,7 @@ def main() -> int:
         stack_name=args.stack_name,
         region=args.region,
         profile=args.profile,
-        check_multiplayer_token=args.check_multiplayer_token,
+        check_multiplayer_secret=args.check_multiplayer_secret,
     )
     print(json.dumps(result, indent=2, sort_keys=True))
     print("Read-only preflight complete. No AWS or GitHub resource was changed.")

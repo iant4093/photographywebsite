@@ -284,30 +284,13 @@ class DeployTests(unittest.TestCase):
         self.wrangler.write_text("#!/bin/sh\n")
 
     def secrets(self, value=TOKEN, error=None):
-        store = mock.Mock()
+        secrets = mock.Mock()
         if error:
-            store.get_parameter.side_effect = error
+            secrets.get_secret_value.side_effect = error
         else:
-            store.get_parameter.return_value = {"Parameter": {"Value": value}}
-        factory = mock.Mock(return_value=store)
-        return factory, store
-
-    def test_the_old_secret_is_read_only_until_the_token_has_moved(self):
-        class ProviderError(Exception):
-            def __init__(self, code):
-                super().__init__(code)
-                self.response = {"Error": {"Code": code}}
-
-        for code in ("ParameterNotFound", "AccessDeniedException"):
-            factory, store = self.secrets(error=ProviderError(code))
-            store.get_secret_value.return_value = {"SecretString": TOKEN}
-            with self.subTest(code=code):
-                self.assertEqual(release.read_token("us-west-2", client_factory=factory), (TOKEN, "Secrets Manager"))
-                store.get_secret_value.assert_called_once_with(SecretId=release.SECRET_NAME, VersionStage="AWSCURRENT")
-        factory, store = self.secrets(error=ProviderError("ThrottlingException"))
-        with self.assertRaisesRegex(release.ReleaseError, "could not be read"):
-            release.read_token("us-west-2", client_factory=factory)
-        store.get_secret_value.assert_not_called()
+            secrets.get_secret_value.return_value = {"SecretString": value}
+        factory = mock.Mock(return_value=secrets)
+        return factory, secrets
 
     def test_deploy_masks_token_and_uploads_only_the_verified_bundle_without_aws_credentials(self):
         factory, secrets = self.secrets(TOKEN + "\n")
@@ -324,10 +307,10 @@ class DeployTests(unittest.TestCase):
         with mock.patch.dict(release.os.environ, base, clear=True):
             code = release.deploy(self.release, self.wrangler, SHA, ACCOUNT, **SIGN_IN, client_factory=factory, run=run, emit=emitted.append)
         self.assertEqual(code, 0)
-        self.assertEqual(emitted, ["Deploy token read from Parameter Store.", "Uploaded with [redacted]\n"])
+        self.assertEqual(emitted, ["Uploaded with [redacted]\n"])
         self.assertFalse(any(TOKEN in line for line in emitted))
-        factory.assert_called_once_with("ssm", "us-west-2")
-        secrets.get_parameter.assert_called_once_with(Name=release.PARAMETER_NAME, WithDecryption=True)
+        factory.assert_called_once_with("secretsmanager", "us-west-2")
+        secrets.get_secret_value.assert_called_once_with(SecretId=release.SECRET_NAME, VersionStage="AWSCURRENT")
         command, kwargs, staged_digest = calls[0]
         self.assertEqual(staged_digest, self.digest)
         self.assertEqual(command[1:4], ["deploy", "--config", "wrangler.json"])
@@ -655,8 +638,6 @@ class BootstrapAndPreflightTests(unittest.TestCase):
         role = self.role()
         self.assertIn("RoleName: ian-photography-github-production-multiplayer", role)
         self.assertIn("token.actions.githubusercontent.com:sub: !Sub 'repo:iant4093/photographywebsite:ref:refs/heads/${DefaultBranch}'", role)
-        self.assertIn("Action: ssm:GetParameter\n", role)
-        self.assertIn(":parameter/${MultiplayerTokenSecretName}'", role)
         self.assertIn("Action: secretsmanager:GetSecretValue", role)
         self.assertIn("secret:${MultiplayerTokenSecretName}-??????", role)
         self.assertIn("secretsmanager:VersionStage: AWSCURRENT", role)
@@ -667,24 +648,32 @@ class BootstrapAndPreflightTests(unittest.TestCase):
             self.assertNotIn(forbidden, role)
         self.assertIn("AllowedValues: [ian-photography/multiplayer/cloudflare-api-token]", BOOTSTRAP)
         self.assertIn("  MultiplayerRoleArn:", BOOTSTRAP)
-        self.assertEqual(release.PARAMETER_NAME, ci_bootstrap_preflight.MULTIPLAYER_PARAMETER_NAME)
-        self.assertEqual(release.PARAMETER_NAME, f"/{release.SECRET_NAME}")
+        self.assertEqual(release.SECRET_NAME, ci_bootstrap_preflight.MULTIPLAYER_SECRET_NAME)
 
-    def parameter(self, **overrides):
-        return {"Parameters": [{"Name": ci_bootstrap_preflight.MULTIPLAYER_PARAMETER_NAME, "Type": "SecureString",
-                                "KeyId": "alias/aws/ssm", "Tier": "Standard", **overrides}]}
+    def secret(self, **overrides):
+        details = {
+            "Name": ci_bootstrap_preflight.MULTIPLAYER_SECRET_NAME,
+            "ARN": f"arn:aws:secretsmanager:us-west-2:123456789012:secret:{ci_bootstrap_preflight.MULTIPLAYER_SECRET_NAME}-AbCdEf",
+            "VersionIdsToStages": {"v1": ["AWSCURRENT"]},
+            "Tags": [{"Key": "Application", "Value": "IanTruongPhotography"}],
+        }
+        details.update(overrides)
+        return details
 
-    def test_preflight_checks_parameter_metadata_only(self):
-        self.assertEqual(ci_bootstrap_preflight.validate_multiplayer_parameter(self.parameter()), {"multiplayerToken": "present"})
-        for response, message in [
-            ({}, "does not exist"),
-            (self.parameter(Name="/other"), "does not exist"),
-            (self.parameter(Type="String"), "not encrypted"),
-            (self.parameter(KeyId="arn:aws:kms:us-west-2:123456789012:key/abc"), "AWS-managed"),
-            (self.parameter(Tier="Advanced"), "free Standard tier"),
+    def test_preflight_checks_secret_metadata_only(self):
+        self.assertEqual(ci_bootstrap_preflight.validate_multiplayer_secret(self.secret(), "123456789012"),
+                         {"multiplayerSecret": "present", "multiplayerSecretTagged": True})
+        self.assertTrue(ci_bootstrap_preflight.validate_multiplayer_secret(
+            self.secret(KmsKeyId="arn:aws:kms:us-west-2:123456789012:alias/aws/secretsmanager"), "123456789012"))
+        for overrides, message in [
+            ({"Name": "other"}, "unexpected name"),
+            ({"ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:x"}, "unexpected name"),
+            ({"DeletedDate": "2026-01-01"}, "scheduled for deletion"),
+            ({"KmsKeyId": "arn:aws:kms:us-west-2:123456789012:key/abc"}, "AWS-managed"),
+            ({"VersionIdsToStages": {"v1": ["AWSPREVIOUS"]}}, "no current value"),
         ]:
             with self.subTest(message=message), self.assertRaisesRegex(SystemExit, message):
-                ci_bootstrap_preflight.validate_multiplayer_parameter(response)
+                ci_bootstrap_preflight.validate_multiplayer_secret(self.secret(**overrides), "123456789012")
 
         calls = []
 
@@ -694,16 +683,16 @@ class BootstrapAndPreflightTests(unittest.TestCase):
                 return {"Account": "123456789012"}
             if arguments[0] == "iam":
                 return {"OpenIDConnectProviderList": []}
-            return self.parameter()
+            return self.secret(Tags=None)
 
         with mock.patch.object(ci_bootstrap_preflight, "aws_json", side_effect=aws):
             result = ci_bootstrap_preflight.validate_preflight(
                 provider_mode="create", existing_provider_arn="", expected_account_id="123456789012",
                 stack_name="ian-photography-ci-bootstrap", region="us-west-2", profile=None,
-                check_multiplayer_token=True)
-        self.assertEqual(calls[-1][:2], ["ssm", "describe-parameters"])
-        self.assertFalse(any("get-parameter" in call for call in calls))
-        self.assertEqual(result["multiplayerToken"], "present")
+                check_multiplayer_secret=True)
+        self.assertEqual(calls[-1][:2], ["secretsmanager", "describe-secret"])
+        self.assertFalse(any("get-secret-value" in call for call in calls))
+        self.assertFalse(result["multiplayerSecretTagged"])
 
 
 class CspAndScopeTests(unittest.TestCase):
