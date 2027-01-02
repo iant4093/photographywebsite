@@ -111,6 +111,10 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Refuse to put an older release back over a newer one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./ops/ci/rerun_guard.sh
       - name: Install pinned release AWS SDK
         run: python3 -m pip install --disable-pip-version-check -r ops/ci/requirements-aws.txt
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -243,6 +247,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Refuse to put an older release back over a newer one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./ops/ci/rerun_guard.sh
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: attested-release
@@ -309,6 +317,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Refuse to put an older release back over a newer one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./ops/ci/rerun_guard.sh
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: attested-release

@@ -18,7 +18,9 @@ The museum's multiplayer room runs on Cloudflare Workers; see
 | `scheduled-security.yml` | Mondays 09:23 UTC and `workflow_dispatch` | `quality`, `release-idle`, then `history-and-public-posture` and `production-drift`. |
 
 `release-production.yml` and `manual-release.yml` share the concurrency group
-`iantruongphotography-production` and never cancel a run in progress.
+`iantruongphotography-production` and never cancel a run in progress. A re-run
+of `release-production.yml` stops once a later release has run
+(`rerun_guard.sh`); re-run the newest one instead.
 
 The reusable `_quality.yml` gate runs seven job groups. A final `quality-gate` job fails
 unless all of them succeeded:
@@ -212,7 +214,8 @@ releases that predate it). A `multiplayer`-only redeploy refuses to lower the
 live room's protocol version; use `all` to roll the Worker and frontend back
 together. The guard, deploy, and
 smoke scripts come from the current control SHA; the selected SHA is never run
-as CI code.
+as CI code. Only its environment policy and function count are read from it, to
+check its own built template.
 
 ### The weekly run
 
