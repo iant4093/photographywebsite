@@ -11,7 +11,7 @@ from album_access import authorize_album
 from auth_helpers import AuthError, auth_error_response, get_verified_claims, is_admin
 from media_access import album_media_prefixes, bucket_name, serialize_album_detail, serialize_images
 from media_signing import private_media_delivery
-from response_helpers import error_response, internal_error, json_response
+from response_helpers import error_response, gzip_response, internal_error, json_response
 from validation_helpers import ValidationError, validate_uuid
 
 
@@ -122,13 +122,13 @@ def handler(event, context):
                 event, context, "success", "protected_access_granted",
                 actor_type=access_actor, auth_method=access_auth,
             )
-        return json_response(
+        return gzip_response(event, json_response(
             200,
             body,
             cache_control=cache_control,
             headers={"Vary": "Authorization"},
             cookies=delivery.cookies,
-        )
+        ))
     except AuthError as error:
         if protected_request:
             _audit(

@@ -1,5 +1,8 @@
 """A stale sharing index must never grant access using an obsolete manifest."""
 
+import base64
+import gzip
+import json
 import unittest
 from unittest.mock import Mock, patch
 
@@ -39,6 +42,20 @@ class SharedAlbumFreshPermissionTests(unittest.TestCase):
         self.table.get_item.assert_called_once_with(Key={"albumId": ALBUM_ID}, ConsistentRead=True)
         self.detail.assert_called_once_with(self.fresh)
         self.images.assert_called_once_with(self.fresh, private_media_base=None)
+
+    def test_large_album_is_compressed_only_for_a_browser_that_asks(self):
+        self.table.get_item.return_value = {"Item": {**self.fresh, "images": [{"rawKey": "k" * 40}] * 100}}
+        plain = self.call()
+        self.assertNotIn("isBase64Encoded", plain)
+        response = get_shared_album.handler({
+            "pathParameters": {"shareCode": SHARE_CODE},
+            "headers": {"x-turnstile-token": "token", "accept-encoding": "gzip, deflate, br"},
+        }, None)
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(response["headers"]["Content-Encoding"], "gzip")
+        self.assertEqual(response["headers"]["Cache-Control"], "private, no-store")
+        self.assertLess(len(response["body"]), len(plain["body"]) / 4)
+        self.assertEqual(json.loads(gzip.decompress(base64.b64decode(response["body"]))), response_body(plain))
 
     def test_revoked_rotated_private_deleted_and_missing_records_issue_no_media_urls(self):
         candidates = [None, {}, {**self.fresh, "isShared": False}, {**self.fresh, "shareCode": "new-share-code"},

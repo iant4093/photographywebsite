@@ -221,6 +221,16 @@ class CloudFrontFrontDoorTests(unittest.TestCase):
         self.assertEqual(stats["PathPattern"], "/api/public/stats")
         self.assertEqual(stats["CachePolicyId"], "stats-cache")
 
+    def test_only_the_uncached_api_sees_which_compression_a_browser_reads(self) -> None:
+        private = cloudfront_frontend.api_origin_request_policy_config(SETTINGS, public=False)["HeadersConfig"]["Headers"]
+        self.assertIn("Accept-Encoding", private["Items"])
+        # CloudFront allows ten forwarded headers in one policy.
+        self.assertLessEqual(private["Quantity"], 10)
+        self.assertEqual(
+            cloudfront_frontend.api_origin_request_policy_config(SETTINGS, public=True)["HeadersConfig"],
+            {"HeaderBehavior": "none"},
+        )
+
     def test_origin_upsert_is_exact_and_rejects_id_reuse(self) -> None:
         runtime_value = secrets.token_urlsafe(48)
         config = {

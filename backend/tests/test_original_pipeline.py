@@ -344,15 +344,18 @@ class OriginalWorkerTests(OfflineTestCase):
         self.publish.assert_not_called()
         self.s3.get_object.assert_not_called()
 
-    def test_daily_negative_retry_schedules_another_day_without_giving_up(self):
+    def test_weekly_negative_retry_schedules_another_week_without_giving_up(self):
         self.match.return_value = {"status": "unavailable"}
         with patch.object(worker.time, "time", return_value=90000):
             self.assertEqual(worker.process_job(self.job), "unavailable")
         record = self.publish.call_args.args[2]
-        self.assertEqual(record["nextAttemptAt"], 90000 + 86400)
+        self.assertEqual(record["nextAttemptAt"], 90000 + 7 * 86400)
         self.assertEqual(record["imageRevision"], store.image_revision(IMAGE))
         self.assertFalse(store.needs_work(IMAGE, record, {}, STATE["generation"], now=90001))
-        self.assertTrue(store.needs_work(IMAGE, record, {}, STATE["generation"], now=90000 + 86400))
+        self.assertFalse(store.needs_work(IMAGE, record, {}, STATE["generation"], now=90000 + 86400))
+        self.assertTrue(store.needs_work(IMAGE, record, {}, STATE["generation"], now=90000 + 7 * 86400))
+        # New camera files in Drive make a new index, which is checked at once.
+        self.assertTrue(store.needs_work(IMAGE, record, {}, "newer-index", now=90001))
 
     def test_failure_cooldown_survives_queue_redelivery_and_grows_to_daily_limit(self):
         self.match.side_effect = RuntimeError("temporary failure")
@@ -365,7 +368,7 @@ class OriginalWorkerTests(OfflineTestCase):
         self.assertFalse(store.retry_due(IMAGE, {"status": "failed", "nextAttemptAt": values[":next"]}, "changed", 5001))
         self.assertEqual(store.failure_retry({"failureCount": 100}, 5000), (8, 5000 + 86400))
 
-    def test_photo_metadata_change_rechecks_a_negative_before_daily_deadline(self):
+    def test_photo_metadata_change_rechecks_a_negative_before_its_deadline(self):
         record = {"status": "unavailable", "indexGeneration": STATE["generation"],
                   "nextAttemptAt": 88400, "imageRevision": store.image_revision(IMAGE)}
         self.assertFalse(store.retry_due(IMAGE, record, STATE["generation"], 3000))
