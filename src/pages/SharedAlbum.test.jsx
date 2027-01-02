@@ -35,20 +35,6 @@ vi.mock('@marsidev/react-turnstile', () => ({
     <button onClick={() => scriptOptions.onError()}>Block security check</button>
   </div>,
 }))
-vi.mock('framer-motion', () => {
-  const components = new Map()
-  return {
-    AnimatePresence: ({ children }) => children,
-    motion: new Proxy({}, { get: (_target, tag) => {
-      if (!components.has(tag)) components.set(tag, ({ children, ...props }) => {
-        const Tag = tag
-        const { variants: _v, initial: _i, animate: _a, exit: _e, transition: _t, ...domProps } = props
-        return <Tag {...domProps}>{children}</Tag>
-      })
-      return components.get(tag)
-    } }),
-  }
-})
 vi.mock('../components/ProgressiveImage', () => ({ default: ({ alt, src, srcSet, onError }) => <img alt={alt} src={src} srcSet={srcSet} onError={onError} /> }))
 vi.mock('../components/VideoPlayer', () => ({ default: ({ videoInfo, onMediaError }) => <button onClick={onMediaError}>Video {videoInfo.id}</button> }))
 
@@ -233,16 +219,67 @@ describe('SharedAlbum access and gallery', () => {
     expect(screen.getByRole('heading', { name: 'Shared Photos' })).toBeInTheDocument()
   })
 
-  it('reopens the album with a fresh security check when protected media expires', async () => {
-    renderShared('/sharedalbum/code-1')
+  async function openShared(path = '/sharedalbum/code-1') {
+    const view = renderShared(path)
     fireEvent.click(screen.getByRole('button', { name: 'Solve security check' }))
-    await screen.findByText('Shared Photos')
-    act(() => refresh.callback())
-    expect(screen.getByText('Opening gallery…')).toBeInTheDocument()
-    expect(api.fetchSharedAlbum).toHaveBeenCalledOnce()
-    fireEvent.click(screen.getByRole('button', { name: 'Solve security check' }))
-    expect(await screen.findByText('Shared Photos')).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Shared Photos' })
+    return view
+  }
+
+  it('renews expired links behind the open album, keeping the open photo and the page', async () => {
+    await openShared('/sharedalbum/code-1?photo=p2')
+    expect(screen.getByText('2 / 2')).toBeInTheDocument()
+    // The check is only on the page while links are being renewed.
+    expect(screen.queryByRole('button', { name: 'Solve security check' })).toBeNull()
+    let renewed
+    act(() => { renewed = refresh.callback('expiry', { signal: new AbortController().signal }) })
+    const check = await screen.findByText('Solve security check')
+    expect(screen.queryByText('Opening gallery…')).toBeNull()
+    expect(screen.getByText('2 / 2')).toBeInTheDocument()
+    api.fetchSharedAlbum.mockResolvedValueOnce({
+      ...photoData, images: photoData.images.map(image => ({ ...image, url: `${image.url}?fresh` })),
+    })
+    await act(async () => { fireEvent.click(check); await renewed })
     expect(api.fetchSharedAlbum).toHaveBeenCalledTimes(2)
+    expect(api.fetchSharedAlbum).toHaveBeenLastCalledWith('code-1', 'verified-token', expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(screen.getByAltText(/^Photograph \d/)).toHaveAttribute('src', 'https://x.test/p2-full?fresh')
+    expect(screen.queryByText('Solve security check')).toBeNull()
+
+    // A photo from the link stays closed once the visitor closed it.
+    fireEvent.click(screen.getByRole('button', { name: 'Close photo viewer' }))
+    act(() => { renewed = refresh.callback('expiry', { signal: new AbortController().signal }) })
+    await act(async () => { fireEvent.click(await screen.findByText('Solve security check')); await renewed })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('keeps the album when links cannot be renewed, and can try again', async () => {
+    await openShared()
+    for (const outcome of [new Error('offline'), photoData]) {
+      if (outcome instanceof Error) api.fetchSharedAlbum.mockRejectedValueOnce(outcome)
+      let attempt
+      act(() => { attempt = refresh.callback('expiry', { signal: new AbortController().signal }).catch(error => error) })
+      await act(async () => { fireEvent.click(await screen.findByText('Solve security check')); await attempt })
+      expect(await attempt).toBe(outcome instanceof Error ? outcome : undefined)
+      expect(screen.getByRole('heading', { name: 'Shared Photos' })).toBeInTheDocument()
+      if (outcome instanceof Error) expect(screen.getByRole('alert')).toHaveTextContent('could not be refreshed')
+      else expect(screen.queryByRole('alert')).toBeNull()
+    }
+  })
+
+  it('closes the album when sharing was switched off', async () => {
+    await openShared()
+    api.fetchSharedAlbum.mockRejectedValueOnce(Object.assign(new Error('Shared album not found'), { status: 404 }))
+    let attempt
+    act(() => { attempt = refresh.callback('expiry', { signal: new AbortController().signal }).catch(() => {}) })
+    await act(async () => { fireEvent.click(await screen.findByText('Solve security check')); await attempt })
+    expect(screen.getByRole('heading', { name: 'Link Invalid' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Shared Photos' })).toBeNull()
+  })
+
+  it('asks for new links once when several photos fail together', async () => {
+    await openShared()
+    for (const photo of screen.getAllByRole('img', { name: /^Item/ })) fireEvent.error(photo)
+    expect(refresh.request).toHaveBeenCalledExactlyOnceWith('media-error')
   })
 
   it('checks one original with the share grant while retaining verification and selection', async () => {
@@ -335,7 +372,9 @@ describe('SharedAlbum access and gallery', () => {
     })))
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByText('Video v2')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Download All' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Download All' }))
+    await waitFor(() => expect(urls.startBrowserDownload).toHaveBeenCalledWith('https://x.test/archive', 'Shared Video.zip'))
+    expect(zip.pollZipJob).toHaveBeenCalledWith(expect.objectContaining({ jobKey: 'shared:video' }))
     first.unmount()
     delete navigator.share
 

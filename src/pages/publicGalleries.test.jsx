@@ -35,19 +35,6 @@ vi.mock('../utils/scroll', () => ({
   markAsRevealed: vi.fn(),
 }))
 vi.mock('../context/auth', () => ({ useAuth: () => auth }))
-vi.mock('framer-motion', () => ({
-  AnimatePresence: ({ children }) => children,
-  motion: new Proxy({}, { get: (_target, tag) => ({ children, ...props }) => {
-    const Tag = tag
-    const {
-      onViewportEnter: _onViewportEnter,
-      variants: _variants, initial: _initial, animate: _animate, exit: _exit,
-      transition: _transition, whileInView: _whileInView, viewport: _viewport,
-      ...domProps
-    } = props
-    return <Tag {...domProps}>{children}</Tag>
-  } }),
-}))
 vi.mock('../components/ProgressiveImage', () => ({
   default: ({ alt, src, srcSet, onError }) => <img alt={alt} src={src} srcSet={srcSet} onError={onError} />,
 }))

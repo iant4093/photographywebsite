@@ -437,6 +437,24 @@ describe('VideoPlayer', () => {
     expect(video.getAttribute('src')).toBeNull()
   })
 
+  it('keeps playing when renewed links change only the error callback', async () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    const info = { url: 'https://x.test/raw.mp4', hlsUrl: 'https://x.test/hls.m3u8' }
+    const stream = render(<VideoPlayer videoInfo={info} onMediaError={first} />)
+    await waitFor(() => expect(hlsInstances).toHaveLength(1))
+    stream.rerender(<VideoPlayer videoInfo={{ ...info }} onMediaError={second} />)
+    expect(hlsInstances).toHaveLength(1)
+    expect(hlsInstances[0].destroy).not.toHaveBeenCalled()
+    stream.unmount()
+
+    const raw = render(<VideoPlayer videoInfo={{ url: info.url }} onMediaError={first} />)
+    raw.rerender(<VideoPlayer videoInfo={{ url: info.url }} onMediaError={second} />)
+    fireEvent.error(raw.container.querySelector('video'))
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledOnce()
+  })
+
   it('uses native HLS and falls back to raw after an HLS error', async () => {
     vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably')
     const { container } = render(<VideoPlayer videoInfo={{ url: 'https://x.test/raw.mp4', hlsUrl: 'https://x.test/hls.m3u8' }} />)

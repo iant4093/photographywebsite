@@ -25,6 +25,9 @@ function CaptionTrack({ text, language, onError }) {
 export default function VideoPlayer({ videoInfo, autoplay = true, controls = true, onMediaError }) {
     const videoRef = useRef(null)
     const playerRef = useRef(null)
+    // Renewed links give this callback a new identity. That must not restart the video.
+    const onMediaErrorRef = useRef(onMediaError)
+    useEffect(() => { onMediaErrorRef.current = onMediaError }, [onMediaError])
     const [failedHlsUrl, setFailedHlsUrl] = useState('')
     const [captionError, setCaptionError] = useState(null)
     // { source, options, value, playing, select } for the current stream.
@@ -53,7 +56,7 @@ export default function VideoPlayer({ videoInfo, autoplay = true, controls = tru
             setFailedHlsUrl(hlsUrl)
         }
         const reportRawError = () => {
-            if (!disposed) onMediaError?.()
+            if (!disposed) onMediaErrorRef.current?.()
         }
 
         if (!useHls) {
@@ -164,7 +167,7 @@ export default function VideoPlayer({ videoInfo, autoplay = true, controls = tru
             video.removeAttribute('src')
             video.load()
         }
-    }, [autoplay, hlsUrl, onMediaError, rawUrl, useHls])
+    }, [autoplay, hlsUrl, rawUrl, useHls])
 
     return (
         <div ref={playerRef} className="site-video-player">

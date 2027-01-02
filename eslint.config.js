@@ -34,9 +34,8 @@ export default defineConfig([
       },
     },
     rules: {
-      // Component identifiers are capitalized; Framer Motion intentionally
-      // exposes the lowercase `motion` namespace used directly in JSX.
-      'no-unused-vars': ['error', { varsIgnorePattern: '^(?:[A-Z_]|motion$)' }],
+      // Component identifiers are capitalized.
+      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
     },
   },
   {

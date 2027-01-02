@@ -22,6 +22,7 @@ import AlbumStats from '../components/AlbumStats'
 import AlbumQrCode from '../components/AlbumQrCode'
 import PhotoLightbox from '../components/PhotoLightbox'
 import { albumPath } from '../utils/albumRoutes'
+import { firstRowPhotoCount } from '../utils/photoGrid'
 
 // User dashboard — shows only their private albums with download capability
 function UserDashboard() {
@@ -159,6 +160,9 @@ function UserDashboard() {
         [loadSelectedImages, selectedAlbum],
     )
     const requestSelectedRefresh = useMediaExpiryRefresh(images, refreshSelectedMedia)
+    // One function for every draw, so a tap does not redraw the whole grid.
+    const handleMediaError = useCallback(() => requestSelectedRefresh('media-error'), [requestSelectedRefresh])
+    const eagerImageCount = firstRowPhotoCount()
     const { images: lightboxImages, refreshOriginal } = usePhotoOriginalRefresh(activeImages, { albumId: selectedAlbum?.albumId, getIdToken })
 
     // Open photo album to view images inline
@@ -336,7 +340,7 @@ function UserDashboard() {
                         ) : (
                             <div className="mb-12">
                                 <AlbumPhotoSections sections={sections} albumTitle={selectedAlbum.title} onOpen={openPhoto} itemLabel="Photo"
-                                    onMediaError={() => requestSelectedRefresh('media-error')} />
+                                    eagerImageCount={eagerImageCount} onMediaError={handleMediaError} prioritizeViewport />
                                 {images.length === 0 && (
                                     <div className="text-center py-20 text-warm-gray"><p className="text-lg">No photos in this album yet.</p></div>
                                 )}
@@ -385,7 +389,7 @@ function UserDashboard() {
                     requestPrintSource={selectedAlbum?.visibility === 'public' ? undefined : requestPrintSource}
                     canShare={false}
                     onBeforeRefresh={refreshOriginal}
-                    onMediaError={() => requestSelectedRefresh('media-error')}
+                    onMediaError={handleMediaError}
                 />
             )}
         </div>

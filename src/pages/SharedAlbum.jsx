@@ -6,7 +6,6 @@ import { useParams, useNavigate, useLocation } from 'react-router'
 import { fetchSharedAlbum, requestSharedAlbumZip, requestSharedMediaDownload } from '../utils/api'
 import ProgressiveImage from '../components/ProgressiveImage'
 import VideoLightbox from '../components/VideoLightbox'
-import { motion } from 'framer-motion'
 import SecurityCheck from '../components/SecurityCheck'
 import {
     mediaFileName,
@@ -17,6 +16,8 @@ import {
     startBrowserDownload,
 } from '../utils/mediaUrls'
 import { useMediaExpiryRefresh } from '../utils/useMediaExpiryRefresh'
+import { reuseOriginalPreviews } from '../utils/originalPreviewReuse'
+import { firstRowPhotoCount } from '../utils/photoGrid'
 import { pollZipJob } from '../utils/zipDownload'
 import AlbumQrCode from '../components/AlbumQrCode'
 import AlbumHeader from '../components/AlbumHeader'
@@ -48,9 +49,20 @@ export default function SharedAlbum({ theme = 'light' }) {
     const [images, setImages] = useState([])
     const [downloading, setDownloading] = useState(false)
     const [inputCode, setInputCode] = useState('')
+    const [mediaError, setMediaError] = useState('')
     const [zipError, setZipError] = useState('')
     const [zipStatus, setZipStatus] = useState('')
     const zipControllerRef = useRef(null)
+    // Renewing links needs a new security token, so the check is put on the
+    // page only for that moment.
+    const [renewing, setRenewing] = useState(false)
+    const renewalCheck = useRef(null)
+    const renewalCheckReady = useRef(null)
+    const attachRenewalCheck = useCallback(check => {
+        renewalCheck.current = check
+        if (check) renewalCheckReady.current?.(check)
+    }, [])
+    const mediaErrorReported = useRef(false)
 
     // Lightbox
     const { sections, activeImages, lightboxIndex, openPhoto, resetLightbox, goNext, goPrev, motionOrigin } = usePhotoSections(images, album?.type !== 'video')
@@ -72,9 +84,13 @@ export default function SharedAlbum({ theme = 'light' }) {
             const nextImages = data.images || []
             setOpened({ code, album: data.album || data })
             setImages(nextImages)
+            setMediaError('')
+            mediaErrorReported.current = false
             if (initialSharedMediaIdRef.current) {
                 const requestedIndex = nextImages.findIndex(image => mediaId(image) === initialSharedMediaIdRef.current)
                 if (requestedIndex >= 0) openPhoto(nextImages[requestedIndex])
+                // The link's photo opens once, not again after the visitor closed it.
+                initialSharedMediaIdRef.current = null
             }
         }).catch(err => {
             if (signal.aborted || err?.name === 'AbortError') return
@@ -89,7 +105,6 @@ export default function SharedAlbum({ theme = 'light' }) {
 
     useEffect(() => () => zipControllerRef.current?.abort(), [])
 
-    // Protected media links expire; reopening the album issues new ones.
     const reopenAlbum = useCallback(() => {
         setOpened(null)
         setFailure(null)
@@ -97,7 +112,49 @@ export default function SharedAlbum({ theme = 'light' }) {
         resetLightbox()
         setOpenAttempt(attempt => attempt + 1)
     }, [resetLightbox])
-    const requestMediaRefresh = useMediaExpiryRefresh(images, reopenAlbum)
+
+    // Protected media links expire. Renew them behind the open album, so the
+    // visitor keeps their place, the open photo and a playing video.
+    const refreshMedia = useCallback(async (reason, { signal } = {}) => {
+        try {
+            const check = renewalCheck.current || await new Promise(resolve => {
+                renewalCheckReady.current = resolve
+                setRenewing(true)
+            })
+            const data = await check.run(token => fetchSharedAlbum(code, token, { signal }), signal)
+            if (signal?.aborted) return
+            const nextAlbum = data.album || data
+            const nextImages = data.images || []
+            setOpened({ code, album: nextAlbum })
+            setImages(current => reason === 'media-error' ? nextImages
+                : reuseOriginalPreviews(current, nextImages, { albumId: nextAlbum.albumId }))
+            setMediaError('')
+            if (reason !== 'media-error') mediaErrorReported.current = false
+        } catch (err) {
+            if (signal?.aborted || err?.name === 'AbortError') throw err
+            if (err?.status === 404) {
+                // Sharing was switched off, so the album must close.
+                setOpened(null)
+                setImages([])
+                resetLightbox()
+                setFailure({ code, securityCheck: false, message: err.message })
+            } else {
+                setMediaError('Some photo links expired and could not be refreshed. Check your connection and try again.')
+            }
+            // The refresh hook tries again after a failure.
+            throw err
+        } finally {
+            setRenewing(false)
+        }
+    }, [code, resetLightbox])
+    const requestMediaRefresh = useMediaExpiryRefresh(images, refreshMedia)
+    // Many photos can fail together, and a missing file fails every time. Ask
+    // once, and again only after the links were renewed on schedule.
+    const handleMediaError = useCallback(() => {
+        if (mediaErrorReported.current) return
+        mediaErrorReported.current = true
+        void requestMediaRefresh('media-error')
+    }, [requestMediaRefresh])
     const { images: lightboxImages, refreshOriginal } = usePhotoOriginalRefresh(activeImages, { albumId: album?.albumId, shareCode: code })
 
     const handleManualSubmit = (e) => {
@@ -118,6 +175,7 @@ export default function SharedAlbum({ theme = 'light' }) {
     // Lightbox navigation
     const closeLightbox = useCallback(() => {
         resetLightbox()
+        initialSharedMediaIdRef.current = null
         if (!sharedMediaId) return
         const params = new URLSearchParams(location.search)
         params.delete('photo')
@@ -128,6 +186,7 @@ export default function SharedAlbum({ theme = 'light' }) {
         })
     }, [location.pathname, location.search, navigate, sharedMediaId, resetLightbox])
 
+    const eagerImageCount = firstRowPhotoCount()
     const requestPrintSource = image => requestSharedMediaDownload(code, mediaId(image), { forPrint: true })
 
     // Download a single image
@@ -148,9 +207,9 @@ export default function SharedAlbum({ theme = 'light' }) {
         }
     }
 
-    // Download all photos in the album as a ZIP file (Using Backend Generator)
+    // Download all photos or videos in the album as a ZIP file (Using Backend Generator)
     async function downloadAll() {
-        if (!images.length || !album || !code || album.type === 'video') return
+        if (!images.length || !album || !code) return
         zipControllerRef.current?.abort()
         const controller = new AbortController()
         zipControllerRef.current = controller
@@ -179,21 +238,11 @@ export default function SharedAlbum({ theme = 'light' }) {
         }
     }
 
-    const pageVariants = {
-        initial: { opacity: 0 },
-        animate: { opacity: 1, transition: { duration: 0.4, ease: "easeOut" } },
-        exit: { opacity: 0, transition: { duration: 0.3, ease: "easeIn" } }
-    }
-
     // State 1: The album could not be opened
     if (error) {
         return (
-            <motion.div
-                variants={pageVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                className="linen-shared-gate max-w-md mx-auto px-6 py-24 text-center pt-[112px]"
+            <div
+                className="animate-[fade-in_0.4s_ease-out] linen-shared-gate max-w-md mx-auto px-6 py-24 text-center pt-[112px]"
             >
                 <svg className="w-16 h-16 mx-auto text-red-400 mb-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
@@ -219,7 +268,7 @@ export default function SharedAlbum({ theme = 'light' }) {
                 >
                     Try another code
                 </button>
-            </motion.div>
+            </div>
         )
     }
 
@@ -227,12 +276,8 @@ export default function SharedAlbum({ theme = 'light' }) {
     // the same security check mounted, so a code typed here uses its token.
     if (!album) {
         return (
-            <motion.div
-                variants={pageVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                className="linen-shared-gate max-w-md mx-auto px-6 py-24 text-center pt-[112px]"
+            <div
+                className="animate-[fade-in_0.4s_ease-out] linen-shared-gate max-w-md mx-auto px-6 py-24 text-center pt-[112px]"
             >
                 {code ? (
                     <div role="status" className="flex flex-col items-center py-12">
@@ -264,17 +309,13 @@ export default function SharedAlbum({ theme = 'light' }) {
                 <div className="mt-8">
                     <SecurityCheck ref={securityCheck} theme={theme} action="shared_album" />
                 </div>
-            </motion.div>
+            </div>
         )
     }
 
     // State 3: Album Loaded — Render Grid
     return (
-        <motion.div
-            variants={pageVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
+        <div
             className="linen-album-page linen-gallery-page max-w-7xl mx-auto px-6 py-12 pt-[100px]"
         >
             <div className="animate-fade-in">
@@ -308,7 +349,7 @@ export default function SharedAlbum({ theme = 'light' }) {
                             <AlbumQrCode
                                 albumTitle={album.title}
                                 qrCodeUrl={album.qrCodeUrl}
-                                onLoadError={reopenAlbum}
+                                onLoadError={handleMediaError}
                             />
                             {images.length > 0 && (
                                 <button
@@ -335,16 +376,16 @@ export default function SharedAlbum({ theme = 'light' }) {
                     }
                 />
 
-                {zipError && (
+                {(mediaError || zipError) && (
                     <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                        {zipError}
+                        {mediaError || zipError}
                     </div>
                 )}
 
                 {/* Image grid */}
                 {album.type !== 'video' ? (
                     <AlbumPhotoSections sections={sections} albumTitle={album.title} onOpen={openPhoto}
-                        onMediaError={() => requestMediaRefresh('media-error')} />
+                        eagerImageCount={eagerImageCount} onMediaError={handleMediaError} prioritizeViewport />
                 ) : (
                     <div data-lightbox-grid className="linen-media-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                         {images.map((img, index) => {
@@ -377,7 +418,7 @@ export default function SharedAlbum({ theme = 'light' }) {
                                             height={img.height}
                                             sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
                                             alt={img.altText || `Item ${index + 1} from ${album.title}`}
-                                            onError={() => requestMediaRefresh('media-error')}
+                                            onError={handleMediaError}
                                             className="w-full h-full"
                                         />
                                     </div>
@@ -404,6 +445,8 @@ export default function SharedAlbum({ theme = 'light' }) {
                 )}
             </div>
 
+            {renewing && <SecurityCheck ref={attachRenewalCheck} theme={theme} action="shared_album" floating />}
+
             <ExploreMoreAlbums album={album} mediaType={album.type === 'video' ? 'video' : 'photo'} />
 
             {lightboxIndex !== null && activeImages[lightboxIndex] && album.type !== 'video' && (
@@ -420,7 +463,7 @@ export default function SharedAlbum({ theme = 'light' }) {
                     shareTitle={`${album.title} — Ian Truong Photography`}
                     shareUrl={image => shareUrlForPathPhoto(location.pathname, mediaId(image))}
                     onBeforeRefresh={refreshOriginal}
-                    onMediaError={() => requestMediaRefresh('media-error')}
+                    onMediaError={handleMediaError}
                 />
             )}
 
@@ -429,6 +472,6 @@ export default function SharedAlbum({ theme = 'light' }) {
                     onClose={closeLightbox} onNext={goNext} onPrevious={goPrev} onDownload={downloadImage}
                     onMediaError={requestMediaRefresh} shareUrl={video => shareUrlForPathVideo(location.pathname, mediaId(video))} />
             )}
-        </motion.div>
+        </div>
     )
 }
