@@ -16,13 +16,6 @@ vi.mock('../utils/adminApi', () => api)
 vi.mock('../utils/mediaUtils', () => media)
 vi.mock('../utils/date', () => dates)
 vi.mock('uuid', () => ({ v4: () => '12345678-abcd-4567-8901-123456789012' }))
-vi.mock('framer-motion', () => ({
-  motion: new Proxy({}, { get: (target, tag) => target[tag] ||= (({ children, ...props }) => {
-    const Tag = tag
-    const { variants: _variants, initial: _initial, animate: _animate, exit: _exit, transition: _transition, ...domProps } = props
-    return <Tag {...domProps}>{children}</Tag>
-  }) }),
-}))
 
 import Admin from './Admin'
 import { pendingWorkMessage } from '../hooks/useLeaveGuard'

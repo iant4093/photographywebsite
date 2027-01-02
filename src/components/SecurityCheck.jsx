@@ -3,8 +3,9 @@ import { Turnstile } from '@marsidev/react-turnstile'
 import { createSecurityCheck, SECURITY_CHECK_SCRIPT_ID } from '../utils/securityCheck'
 
 // Bot protection that stays hidden unless Cloudflare needs a click. Forms hold
-// a ref and call `ref.current.run(token => request, signal)`.
-export default function SecurityCheck({ ref, theme = 'light', action }) {
+// a ref and call `ref.current.run(token => request, signal)`. A `floating` check
+// stands over the page instead of in it, for a request the visitor didn't make.
+export default function SecurityCheck({ ref, theme = 'light', action, floating = false }) {
     const [attempt, setAttempt] = useState(0)
     const [prompt, setPrompt] = useState('hidden')
     const [{ attachWidget, dispose, handlers, onScriptError, ready, run }] = useState(() => createSecurityCheck({
@@ -17,8 +18,11 @@ export default function SecurityCheck({ ref, theme = 'light', action }) {
     useImperativeHandle(ref, () => ({ ready, run }), [ready, run])
     useEffect(() => dispose, [dispose])
 
+    const className = !floating ? (prompt === 'hidden' ? undefined : 'mb-6')
+        : prompt === 'hidden' ? 'pointer-events-none fixed bottom-0 left-0 opacity-0'
+            : 'fixed inset-x-0 bottom-4 z-40 mx-auto w-fit rounded-xl border border-warm-border bg-cream px-6 py-4 shadow-warm-lg'
     return (
-        <div className={prompt === 'hidden' ? undefined : 'mb-6'}>
+        <div className={className}>
             {prompt === 'needed' && (
                 <p role="status" className="mb-3 text-center text-sm text-charcoal">Please complete this quick check to continue.</p>
             )}

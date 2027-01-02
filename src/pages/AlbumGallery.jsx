@@ -28,6 +28,7 @@ import { trackAlbumView, trackPhotoDownload, trackZipRequest } from '../utils/an
 import { shareUrlForAlbumPhoto } from '../utils/share'
 import useAlbumRouteId from '../hooks/useAlbumRouteId'
 import { albumHandle } from '../utils/albumRoutes'
+import { firstRowPhotoCount } from '../utils/photoGrid'
 
 
 
@@ -79,8 +80,7 @@ export function AlbumGalleryContent({ albumId, embedded = false, onBack, initial
     const albumRequestScopeRef = useRef(null)
     const { getIdToken } = useAuth()
     // Start the first grid row immediately at the current column breakpoint.
-    const eagerImageCount = window.matchMedia?.('(min-width: 1024px)').matches ? 3
-        : window.matchMedia?.('(min-width: 640px)').matches ? 2 : 1
+    const eagerImageCount = firstRowPhotoCount()
     // Each photo section owns its lightbox navigation.
     const { sections, activeImages, lightboxIndex, openPhoto, resetLightbox, goNext, goPrev, motionOrigin } = usePhotoSections(images)
 

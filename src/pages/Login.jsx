@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../context/auth'
-import { motion as Motion } from 'framer-motion'
 import SecurityCheck from '../components/SecurityCheck'
 import { getPasskeyAssertion, passkeyErrorMessage, passkeysSupported } from '../utils/passkeys'
 import { normalizeEmail, prefersPasskey, rememberLoginMethod } from '../utils/loginMethodHint'
@@ -258,12 +257,6 @@ function Login({ theme = 'light' }) {
         setStep('password')
     }
 
-    const pageVariants = {
-        initial: { opacity: 0 },
-        animate: { opacity: 1, transition: { duration: 0.4, ease: "easeOut" } },
-        exit: { opacity: 0, transition: { duration: 0.3, ease: "easeIn" } }
-    }
-
     const heading = challenge?.challengeName === 'NEW_PASSWORD_REQUIRED' ? 'Choose a New Password'
         : challenge?.challengeName === 'SOFTWARE_TOKEN_MFA' ? 'Verify Your Sign-In'
             : 'Welcome Back'
@@ -274,12 +267,8 @@ function Login({ theme = 'light' }) {
                     : 'Sign in to access your account.'
 
     return (
-        <Motion.div
-            variants={pageVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            className="min-h-[80vh] flex items-center justify-center px-6 py-12 pt-[88px] md:pt-[104px]"
+        <div
+            className="animate-[fade-in_0.4s_ease-out] min-h-[80vh] flex items-center justify-center px-6 py-12 pt-[88px] md:pt-[104px]"
         >
             <div className="w-full max-w-md">
                 {/* Header */}
@@ -454,7 +443,7 @@ function Login({ theme = 'light' }) {
                     )}
                 </form>
             </div>
-        </Motion.div>
+        </div>
     )
 }
 

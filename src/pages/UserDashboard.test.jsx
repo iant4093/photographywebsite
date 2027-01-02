@@ -33,23 +33,6 @@ vi.mock('../utils/useMediaExpiryRefresh', () => ({
 vi.mock('../components/ProgressiveImage', () => ({ default: ({ alt, src, srcSet, onError }) => <img alt={alt} src={src} srcSet={srcSet} onError={onError} /> }))
 vi.mock('../components/ScrollRow', () => ({ default: ({ children, scrollKey }) => <div data-testid={scrollKey}>{children}</div> }))
 vi.mock('../components/SkeletonGrid', () => ({ default: () => <div role="status">Loading private albums</div> }))
-vi.mock('framer-motion', () => {
-  const components = new Map()
-  return {
-    AnimatePresence: ({ children }) => children,
-    motion: new Proxy({}, { get: (_target, tag) => {
-      if (!components.has(tag)) components.set(tag, ({ children, ...props }) => {
-        const Tag = tag
-        const {
-          onViewportEnter, variants: _variants, initial: _initial, animate: _animate, exit: _exit,
-          transition: _transition, whileInView: _whileInView, viewport: _viewport, ...domProps
-        } = props
-        return <Tag onMouseEnter={onViewportEnter} {...domProps}>{children}</Tag>
-      })
-      return components.get(tag)
-    } }),
-  }
-})
 
 import UserDashboard from './UserDashboard'
 
