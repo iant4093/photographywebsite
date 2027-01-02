@@ -76,15 +76,19 @@ def tiff(orientation, location):
 
 @lru_cache(maxsize=1)
 def video_files():
-    """{name: bytes} of a short clip converted to two sizes, plus its original with a location."""
+    """{name: bytes} of a short clip converted to two sizes, plus its original with a location.
+
+    The larger size is one file, its playlist naming a part of it per piece, like new videos on the normal site.
+    """
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         source = ["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=12:duration=4", "-f", "lavfi", "-i", "sine=duration=4"]
         quiet = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y"]
         master = ["#EXTM3U"]
         for height, width in ((360, 640), (720, 1280)):
+            pieces = ["-hls_segment_filename", str(root / f"clip_{height}p_%05d.ts")] if height == 360 else ["-hls_flags", "single_file"]
             subprocess.run([*quiet, *source, "-vf", f"scale={width}:{height}", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac",
-                            "-g", "12", "-hls_time", "2", "-hls_playlist_type", "vod", "-hls_segment_filename", str(root / f"clip_{height}p_%05d.ts"),
+                            "-g", "12", "-hls_time", "2", "-hls_playlist_type", "vod", *pieces,
                             str(root / f"clip_{height}p.m3u8")], check=True)
             master += [f"#EXT-X-STREAM-INF:BANDWIDTH={height * 2000},RESOLUTION={width}x{height}", f"clip_{height}p.m3u8"]
         (root / "clip.m3u8").write_text("\n".join(master) + "\n")
@@ -99,6 +103,7 @@ class Site(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), _Handler)
         self.address = f"http://127.0.0.1:{self.server_port}"
         self.hidden, self.broken, self.refuse_albums, self.requests = set(), False, False, []
+        self.converting = set()  # Albums whose web sizes and streams are not made yet.
 
     def start(self):
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -110,10 +115,10 @@ class Site(ThreadingHTTPServer):
         tall = index % 5 == 3
         image = {
             "id": name, "url": f"{folder}/original/{name}.png", "downloadUrl": f"{folder}/original/{name}.png", "thumbnailUrl": f"{folder}/thumb/{name}.png",
-            "width": 1280 if tall else 1920, "height": 1920 if tall else 1280, "isFavorite": index % 4 == 1, "blurhash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
+            "width": 1600 if index == 2 else 1280 if tall else 1920, "height": 1920 if tall else 1280, "isFavorite": index % 4 == 1, "blurhash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
             "exif": {"model": "Canon EOS R7", "lens": LENSES[index % 3], "focalRatio": aperture, "shutterSpeed": shutter, "iso": iso, "focalLength": focal},
         }
-        if index != 2:  # Small photos have no previews.
+        if index != 2 and title not in self.converting:  # Small photos have no previews.
             image["previewSrcSet"] = [{"width": width, "url": f"{self.address}/media/previews/{album_id(title)}/{name}-w{width}.png"} for width in (640, 960, 1440, 1920)]
         return image
 
@@ -125,7 +130,8 @@ class Site(ThreadingHTTPServer):
         else:
             images = [{
                 "id": identifier(f"{title}-{index}"), "url": f"{folder}/{index}/original.mp4", "downloadUrl": f"{folder}/{index}/original.mp4",
-                "thumbnailUrl": f"{folder}/{index}/poster.png", "hlsUrl": f"{folder}/{index}/clip.m3u8", "width": 1280, "height": 720,
+                "thumbnailUrl": f"{folder}/{index}/poster.png", "width": 1280, "height": 720,
+                **({} if title in self.converting else {"hlsUrl": f"{folder}/{index}/clip.m3u8"}),
                 **({"captionVtt": "WEBVTT\n\n00:00.000 --> 00:02.000\nWaves.", "transcript": "Waves."} if index == 0 else {}),
             } for index in range(count)]
         summary = {
