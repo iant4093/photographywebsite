@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { ALBUM_FRAME_BORDER, RETURN_PRINT_ASPECT, ALBUM_ARCH_DEPTH, ALBUM_DOOR_HALF_WIDTH, ALBUM_HANG_HEIGHT, albumBayAt, albumBayDye, albumPrintWidth } from '../../utils/museumAlbumWing'
 import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../../utils/mediaUrls'
+import { museumOriginalWorthwhile } from '../../utils/museumPictures'
 
 import { albumFrameGeometry, albumPhotoPlaque } from '../../utils/museumAlbumFrame'
 import { museumFrameStyle } from '../../utils/museumFrameStyles'
@@ -53,8 +54,9 @@ function usePrintTexture(image, maxEdge, detail, loadImage, uploadTexture, reque
             const preview = previews.find(item => item.width === maxEdge)?.url
             const sources = detail ? [preview, mediaDisplayUrl(image)]
                 : [preview, mediaThumbnailUrl(image), mediaDisplayUrl(image)]
+            let failure = null
             for (const url of new Set(sources)) {
-                if (!url) continue
+                if (!url || (url === mediaDisplayUrl(image) && url !== mediaThumbnailUrl(image) && !museumOriginalWorthwhile(failure))) continue
                 try {
                     // A preview of the frame's width is used as it is (its long edge may
                     // be longer); anything else is decoded no bigger than the frame needs.
@@ -89,8 +91,9 @@ function usePrintTexture(image, maxEdge, detail, loadImage, uploadTexture, reque
                     setPrint({ texture, aspect })
                     requestFrames(2)
                     return
-                } catch {
+                } catch (error) {
                     if (controller.signal.aborted) return
+                    failure = error
                     release()
                 }
             }

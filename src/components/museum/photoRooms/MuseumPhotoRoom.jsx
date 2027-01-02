@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../../../utils/mediaUrls'
 import { museumPhotoTheme } from '../../../utils/museumPhotoRooms'
+import { museumOriginalWorthwhile } from '../../../utils/museumPictures'
 import { museumPhotoRoomDecals } from '../../../utils/museumDecals'
 import { museumPhotoPointSlots } from '../museumOneShader'
 import { ORDINARY_LIGHT, photoLight } from './themes/roomPhotoLight'
@@ -41,8 +42,9 @@ function usePhoto(image, maxEdge, loadImage, uploadTexture, requestFrames, drawP
         let texture = null
         const load = async () => {
             const preview = mediaPreviewCandidates(image).filter(item => item.width >= maxEdge * 0.6).sort((a, b) => a.width - b.width)[0]?.url
+            let failure = null
             for (const url of new Set([preview, mediaDisplayUrl(image), mediaThumbnailUrl(image)])) {
-                if (!url) continue
+                if (!url || (url === mediaDisplayUrl(image) && url !== mediaThumbnailUrl(image) && !museumOriginalWorthwhile(failure))) continue
                 try {
                     // Decoded at the size it is shown, off the main thread where the browser can.
                     const decoded = await loadImage(url, true, maxEdge, controller.signal, true)
@@ -88,8 +90,9 @@ function usePhoto(image, maxEdge, loadImage, uploadTexture, requestFrames, drawP
                     setPhoto({ texture, tint, aspect: source.width / source.height })
                     requestFrames(3)
                     return
-                } catch {
+                } catch (error) {
                     if (controller.signal.aborted) return
+                    failure = error
                 }
             }
         }

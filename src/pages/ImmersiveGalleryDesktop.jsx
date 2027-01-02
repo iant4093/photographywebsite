@@ -6,7 +6,6 @@ import { decode as decodeBlurhash } from 'blurhash'
 import { Activity, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import * as THREE from 'three'
-import { imageHeaderSize } from '../utils/imageHeaderSize'
 import { isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhotoThemeFor } from '../utils/museumPhotoRooms'
 import { museumSpeedTestWanted } from '../utils/museumSpeedTest'
 import { museumCurtainPush } from '../components/museum/museumAvatarCompany'
@@ -175,6 +174,8 @@ import MuseumGalleryHappenings from '../components/museum/MuseumGalleryHappening
 import { useMuseumDaylightRig, useMuseumLampLight } from '../components/museum/useMuseumGalleryLights'
 import { focusedMuseumProp } from '../utils/museumProps'
 import { museumDecodeSize } from '../utils/museumDecodeSize'
+import { loadMuseumPicture } from '../utils/museumPictureLoader'
+import { MUSEUM_COVER_ASPECT, museumCoverCropRect, museumOriginalWorthwhile } from '../utils/museumPictures'
 import { focusedMuseumBenchSeat, MUSEUM_BENCH, museumBenchStandPosition } from '../utils/museumBenches'
 import { MUSEUM_THIRD_PERSON, museumThirdPersonArm, museumThirdPersonBlend, museumThirdPersonCamera, museumWorldWithoutBenches } from '../utils/museumThirdPerson'
 import { isMuseumVisitorPositionWalkable, isMuseumWheelchairPositionWalkable, moveMuseumVisitor, museumEmoteFits, museumMovementWorld, museumVisitorSeparation, museumVisitorSpace, rollMuseumWheelchair, MUSEUM_VISITOR_RADIUS } from '../utils/museumVisitorMotion'
@@ -364,7 +365,6 @@ const PLAIN_END_DRAPE = makeEndWallDrape(true)
 // compact base tier, then selectively sharpen what the visitor can inspect.
 const DEFAULT_COVER_LOAD_CONCURRENCY = 3
 const BASE_COVER_WIDTH = MUSEUM_BASE_COVER_WIDTH
-const COVER_FRAME_ASPECT = 2.66 / 1.76
 const MAX_NEAR_COVERS = 6
 const MAX_ANTICIPATORY_BASE_COVERS = 12
 const MUSEUM_MOVEMENT_KEYS = new Set([
@@ -2250,28 +2250,6 @@ function enqueueCoverLoad(task, priority = 0, targetWidth = 0) {
     return request
 }
 
-function museumCoverCropRect(sourceWidth, sourceHeight) {
-    const width = Math.max(1, Number(sourceWidth) || 1)
-    const height = Math.max(1, Number(sourceHeight) || 1)
-    const sourceAspect = width / height
-    if (sourceAspect > COVER_FRAME_ASPECT) {
-        const cropWidth = height * COVER_FRAME_ASPECT
-        return {
-            x: (width - cropWidth) / 2,
-            y: 0,
-            width: cropWidth,
-            height,
-        }
-    }
-    const cropHeight = width / COVER_FRAME_ASPECT
-    return {
-        x: 0,
-        y: (height - cropHeight) / 2,
-        width,
-        height: cropHeight,
-    }
-}
-
 function loadHtmlImage(url, highPriority = false, targetWidth = 0, signal, fit = false) {
     return new Promise((resolve, reject) => {
         const image = new Image()
@@ -2328,7 +2306,7 @@ function loadHtmlImage(url, highPriority = false, targetWidth = 0, signal, fit =
                     // display. Firefox uses this canvas path to keep the crop and
                     // resize work out of WebGL's first texture bind.
                     const crop = fit ? { x: 0, y: 0, width: sourceWidth, height: sourceHeight } : museumCoverCropRect(sourceWidth, sourceHeight)
-                    const size = museumDecodeSize(crop.width, crop.height, targetWidth, { fit, aspect: COVER_FRAME_ASPECT })
+                    const size = museumDecodeSize(crop.width, crop.height, targetWidth, { fit, aspect: MUSEUM_COVER_ASPECT })
                     if (!size.resized) {
                         finish(true, image)
                         return
@@ -2372,7 +2350,6 @@ async function loadDecodedImage(url, highPriority = false, targetWidth = 0, sign
         return loadHtmlImage(url, highPriority, targetWidth, signal, fit)
     }
     const controller = new AbortController()
-    let decoded = null
     let timedOut = false
     let timeoutFailure = null
     let rejectInterrupt = () => {}
@@ -2393,86 +2370,12 @@ async function loadDecodedImage(url, highPriority = false, targetWidth = 0, sign
         rejectInterrupt(timeoutFailure)
     }, highPriority ? 6500 : 4500)
     try {
-        const response = await Promise.race([
-            fetch(developmentMediaUrl(url), {
-                cache: 'force-cache',
-                credentials: 'omit',
-                priority: highPriority ? 'high' : 'low',
-                signal: controller.signal,
-            }),
-            interrupted,
-        ])
-        if (!response.ok) throw new Error(`Museum cover request failed (${response.status})`)
-        const blob = await Promise.race([response.blob(), interrupted])
-        if (signal?.aborted) throw signal.reason || museumAbortError()
-        // With the size known from the file header, decode, crop and resize in
-        // one call: the browser does all of it off the main thread. Resizing an
-        // already decoded bitmap (below) runs on the main thread instead.
-        const headerSize = targetWidth > 0
-            ? imageHeaderSize(await Promise.race([blob.slice(0, 65536).arrayBuffer(), interrupted])) : null
-        const headerCrop = headerSize && (fit ? { x: 0, y: 0, width: headerSize.width, height: headerSize.height }
-            : museumCoverCropRect(headerSize.width, headerSize.height))
-        const headerResize = headerCrop && museumDecodeSize(headerCrop.width, headerCrop.height, targetWidth, { fit, aspect: COVER_FRAME_ASPECT })
-        if (headerResize?.resized) {
-            const crop = headerCrop
-            const request = createImageBitmap(blob, Math.round(crop.x), Math.round(crop.y), Math.round(crop.width), Math.round(crop.height), {
-                imageOrientation: 'flipY',
-                premultiplyAlpha: 'none',
-                resizeWidth: headerResize.width,
-                resizeHeight: headerResize.height,
-                // Chrome resizes on the main thread: the high-quality filter
-                // cost a print over 100 ms at a 4x CPU throttle.
-                resizeQuality: fit ? 'medium' : 'high',
-            })
-            request.then((bitmap) => {
-                if (timedOut || signal?.aborted) bitmap.close?.()
-            }, () => {})
-            return await Promise.race([request, interrupted])
-        }
-        const decodeRequest = createImageBitmap(blob, {
-            // WebGL ignores Texture.flipY for ImageBitmap sources, so perform
-            // the upload-space flip during off-thread decoding instead.
-            imageOrientation: 'flipY',
-            premultiplyAlpha: 'none',
-        })
-        decodeRequest.then((bitmap) => {
+        const request = loadMuseumPicture(new URL(developmentMediaUrl(url), window.location.href).href, { highPriority, targetWidth, fit, signal: controller.signal })
+        request.then((bitmap) => {
             if (timedOut || signal?.aborted) bitmap.close?.()
         }, () => {})
-        decoded = await Promise.race([decodeRequest, interrupted])
-        if (signal?.aborted) {
-            decoded.close?.()
-            decoded = null
-            throw signal.reason || museumAbortError()
-        }
-        const decodedCrop = fit ? { x: 0, y: 0, width: decoded.width, height: decoded.height } : museumCoverCropRect(decoded.width, decoded.height)
-        const decodedResize = museumDecodeSize(decodedCrop.width, decodedCrop.height, targetWidth, { fit, aspect: COVER_FRAME_ASPECT })
-        if (targetWidth > 0 && decoded.width > 0 && decoded.height > 0 && decodedResize.resized) {
-            const crop = decodedCrop
-            const resizeRequest = createImageBitmap(
-                decoded,
-                crop.x,
-                crop.y,
-                crop.width,
-                crop.height,
-                {
-                    resizeWidth: decodedResize.width,
-                    resizeHeight: decodedResize.height,
-                    resizeQuality: fit ? 'medium' : 'high',
-                },
-            )
-            resizeRequest.then((bitmap) => {
-                if (timedOut || signal?.aborted) bitmap.close?.()
-            }, () => {})
-            const resized = await Promise.race([resizeRequest, interrupted])
-            decoded.close?.()
-            decoded = null
-            return resized
-        }
-        const result = decoded
-        decoded = null
-        return result
+        return await Promise.race([request, interrupted])
     } catch (cause) {
-        decoded?.close?.()
         if (signal?.aborted) throw signal.reason || museumAbortError()
         if (timedOut) throw timeoutFailure || new Error('Museum cover timed out while decoding')
         // A timed-out request or a real HTTP miss will not improve by issuing
@@ -2517,6 +2420,7 @@ function requestMuseumCoverTexture(album, targetWidth = 960, priority = targetWi
         }
         let lastError = null
         for (const url of urls) {
+            if (url === album.coverImageUrl && urls.length > 1 && !museumOriginalWorthwhile(lastError)) continue
             try {
                 if (signal.aborted || requestEpoch !== coverPipelineEpoch) {
                     throw signal.reason || museumAbortError()
