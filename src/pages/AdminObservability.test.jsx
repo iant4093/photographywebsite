@@ -38,6 +38,13 @@ describe('admin observability modules', () => {
     api.fetchAuditLog.mockResolvedValue(AUDIT)
   })
 
+  it('shows no date for an alarm that has none', async () => {
+    api.fetchSiteHealth.mockResolvedValue({ ...HEALTH, alarms: [{ name: 'New alarm', state: 'INSUFFICIENT_DATA', updatedAt: null }] })
+    render(<MemoryRouter><SiteHealth /></MemoryRouter>)
+    const row = (await screen.findByText('New alarm')).closest('li')
+    expect(row.querySelector('time')).toBeNull()
+  })
+
   it('renders live health checks and website-only alarms and refreshes', async () => {
     render(<MemoryRouter><SiteHealth /></MemoryRouter>)
     expect(screen.getByRole('heading', { name: 'Site health' })).toBeInTheDocument()

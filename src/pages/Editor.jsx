@@ -335,26 +335,33 @@ export default function Editor() {
     }, [adjustments, geometry, snapshot])
 
     const beginLiveEdit = useCallback(() => {
-        if (!liveEditStartRef.current) liveEditStartRef.current = snapshot()
+        if (!liveEditStartRef.current) liveEditStartRef.current = { snapshot: snapshot(), saved: false }
         setIsLiveEditing(true)
     }, [snapshot])
 
-    const updateAdjustmentsLive = useCallback((nextAdjustments) => {
-        setAdjustments(sanitizeAdjustments(nextAdjustments))
-    }, [])
-
-    const finishLiveEdit = useCallback(() => {
-        setIsLiveEditing(false)
-        if (!liveEditStartRef.current) return
-        const startingSnapshot = liveEditStartRef.current
-        liveEditStartRef.current = null
-        setHistory((items) => [...items.slice(-39), startingSnapshot])
+    // The first change makes the undo step; touching a slider without moving it makes none.
+    const saveLiveEditStart = useCallback(() => {
+        const edit = liveEditStartRef.current
+        if (!edit || edit.saved) return
+        edit.saved = true
+        setHistory((items) => [...items.slice(-39), edit.snapshot])
         setFuture([])
     }, [])
 
-    const updateGeometryLive = useCallback((nextGeometry) => {
-        setGeometry(sanitizeGeometry(nextGeometry))
+    const updateAdjustmentsLive = useCallback((nextAdjustments) => {
+        saveLiveEditStart()
+        setAdjustments(sanitizeAdjustments(nextAdjustments))
+    }, [saveLiveEditStart])
+
+    const finishLiveEdit = useCallback(() => {
+        setIsLiveEditing(false)
+        liveEditStartRef.current = null
     }, [])
+
+    const updateGeometryLive = useCallback((nextGeometry) => {
+        saveLiveEditStart()
+        setGeometry(sanitizeGeometry(nextGeometry))
+    }, [saveLiveEditStart])
 
     useEffect(() => {
         if (!isLiveEditing) return undefined

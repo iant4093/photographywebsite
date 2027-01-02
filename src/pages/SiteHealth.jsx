@@ -51,7 +51,7 @@ function HealthReport({ report }) {
                                 <span className="admin-list-main"><span>{alarm.name}</span><small>{alarm.description}</small></span>
                                 <span className="report-list-meta">
                                     <StatusDot tone={statusTone(alarm.state)}>{titleCase(alarm.state)}</StatusDot>
-                                    <time>{formatDate(alarm.updatedAt)}</time>
+                                    {alarm.updatedAt && <time>{formatDate(alarm.updatedAt)}</time>}
                                 </span>
                             </li>
                         ))}

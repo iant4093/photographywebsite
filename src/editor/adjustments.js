@@ -475,8 +475,22 @@ function preparedValues(settings, flags) {
     }
 }
 
+// Four strong pulls can squeeze black and white together or swap them.
+export function keepTonalRange(settings) {
+    const squeeze = (settings.shadows - settings.highlights) * 1.25 + (settings.blacks - settings.whites) * 0.65
+    if (squeeze <= 205) return settings
+    const keep = 205 / squeeze
+    return {
+        ...settings,
+        highlights: settings.highlights * keep,
+        shadows: settings.shadows * keep,
+        whites: settings.whites * keep,
+        blacks: settings.blacks * keep,
+    }
+}
+
 export function processImagePixels(input, width, height, candidate, { clipping = false, onProgress, spatialCache } = {}) {
-    const settings = sanitizeAdjustments(candidate)
+    const settings = keepTonalRange(sanitizeAdjustments(candidate))
     const source = input instanceof Uint8ClampedArray ? input : new Uint8ClampedArray(input)
     const flags = activeProcessingFlags(settings)
     if (noPixelAdjustments(flags, clipping)) return copySource(source, onProgress)
