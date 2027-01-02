@@ -120,6 +120,7 @@ import { createMuseumHallDamask, createMuseumHallPlaster, museumHallStretches } 
 import { MUSEUM_HALL_SIGHT, museumDuskReach, museumPlainDoorReach, museumStretch } from '../utils/museumHallReach'
 import { createMuseumFarDoorway, FAR_DOORWAY_MATERIAL } from '../components/museum/museumFarDoorway'
 import MuseumWithinReach from '../components/museum/MuseumWithinReach'
+import { useMuseumHallInSight } from '../components/museum/useMuseumHallInSight'
 import { MuseumWorld, useInnerWorld, useWorldFrame } from '../components/museum/useWorldFrame'
 import { museumRoomCharacter } from '../utils/museumRoomCharacter'
 import { MUSEUM_FRAME_STYLES, museumFrameStyle } from '../utils/museumFrameStyles'
@@ -1573,7 +1574,8 @@ function BakedWallpaperSurface({
 }
 
 // The hall's papered walls and the plaster behind them (museumHallWalls), one draw each.
-function HallWalls({ layout, materials, sconces }) {
+// (The plaster is the rooms' wall as well: only the paper is the hall's own, `hall`.)
+function HallWalls({ layout, materials, sconces, hall }) {
     const stretches = useMemo(() => museumHallStretches(layout), [layout])
     const damask = useMemo(() => createMuseumHallDamask({ stretches, sconces, tile: WALLPAPER_TILE_SIZE, reach: museumPlainDoorReach(), end: {
         width: (MUSEUM_DIMENSIONS.hallHalfWidth * 2) - 0.28, height: MUSEUM_DIMENSIONS.hallHeight - 0.26, z: layout.hallBackZ + 0.135, fixtures: HALL_END_FIXTURES, tint: HALL_END_TINT,
@@ -1585,9 +1587,9 @@ function HallWalls({ layout, materials, sconces }) {
         damask.show(camera.position, false, MUSEUM_HALL_SIGHT)
     })
     return <>
-        <mesh name="museum-hall-damask" geometry={damask.geometry} receiveShadow>
+        <group ref={hall}><mesh name="museum-hall-damask" geometry={damask.geometry} receiveShadow>
             <WallpaperMaterial materials={materials} width={1} height={1} tiled vertexColors />
-        </mesh>
+        </mesh></group>
         <mesh name="museum-hall-plaster" geometry={plaster}>
             <PlasterMaterial materials={materials} color={HALL_PAINT} textured={false} />
         </mesh>
@@ -4336,8 +4338,10 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
         ...layout.dressing.hallPlants.map(item => bakedFloorOccluder(item, 0, hallCenterZ, 0.075)),
         ...layout.dressing.displays.filter(item => !item.roomId).map(item => bakedFloorOccluder(item, 0, hallCenterZ, 0.15)),
     ], [hallCenterZ, layout.desk, layout.dressing.displays, layout.dressing.hallPlants, layout.dressing.lobbyPlants])
+    const hall = useMuseumHallInSight(layout.rooms)
     return (
         <group>
+            <group ref={hall}>
             <BakedIrradianceFloor
                 position={[0, -0.11, hallCenterZ]}
                 size={[MUSEUM_DIMENSIONS.hallHalfWidth * 2, layout.hallLength]}
@@ -4349,7 +4353,9 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                 lamps={hallFloorLamps}
             />
             <VaultedCeiling layout={layout} centerZ={hallCenterZ} materials={materials} fixtures={ceilingLights} />
-            <HallWalls layout={layout} materials={materials} sconces={hallSconcePlacements} />
+            </group>
+            <HallWalls layout={layout} materials={materials} sconces={hallSconcePlacements} hall={hall} />
+            <group ref={hall}>
             {bays.map(bay => (
                 <group key={bay.centerZ}>
                     <DistanceManagedDoorWall
@@ -4400,6 +4406,7 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                     renderOrder={22}
                 />
             </group>
+            </group>
             {layout.rooms.map((room, roomIndex) => (
                 <CategoryRoom
                     key={room.id}
@@ -4425,6 +4432,7 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                     enabled={Boolean(detailedRoom)}
                 />
             )}
+            <group ref={hall}>
             <MuseumChandeliers
                 sight={MUSEUM_HALL_SIGHT}
                 positions={chandelierPositions}
@@ -4439,6 +4447,7 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                 WoodMaterial={WoodMaterial}
                 reflectionsEnabled={reflectionsEnabled}
             />
+            </group>
             <MuseumDecalSet {...decals} />
         </group>
     )
