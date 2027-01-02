@@ -42,7 +42,7 @@ export const UPLOAD_RETRY_HINT = 'Keep this page open and retry. Finished files 
 export function createMediaUploadSession({ albumId, s3Prefix, entries, video = false }) {
     const states = entries.map(({ file, time = 0 }, index) => ({ file, time, index, parts: null, result: null }))
     let running = false
-    let commitBody
+    let unanswered = []
     let controller
 
     async function run({ getIdToken, prepare, transfer }) {
@@ -232,14 +232,29 @@ export function createMediaUploadSession({ albumId, s3Prefix, entries, video = f
             return nextAlbumId === albumId && next.length === states.length &&
                 next.every(({ file, time = 0 }, index) => file === states[index].file && time === states[index].time)
         },
-        // A retry after a lost save response must repeat the same request,
-        // including its date and visibility, even if form fields were edited.
-        commitBody(body) { commitBody ||= body; return commitBody },
-        rejectCommit(error) {
-            // A definitive validation rejection lets the user fix the form.
-            // Ambiguous network/5xx failures must replay the original payload.
-            // The backend still rejects changed requests if a record exists.
-            if (error?.status === 400) commitBody = undefined
+        // A save without an answer may still have happened. Repeating the same
+        // body is safe. An edited one goes first, so an album that was never
+        // saved gets the new details only. A conflict means an earlier save did
+        // arrive: repeating that one finds the album, and `update` changes it.
+        async commit(body, { create, update }) {
+            const before = unanswered
+            const earlier = unanswered.filter(sent => JSON.stringify(sent) !== JSON.stringify(body))
+            unanswered = [...earlier, body]
+            try {
+                return await create(body)
+            } catch (error) {
+                if (error?.status === 400 || error?.status === 409) unanswered = before
+                if (error?.status !== 409 || !earlier.length) throw error
+            }
+            for (const [index, sent] of earlier.entries()) {
+                try {
+                    await create(sent)
+                    break
+                } catch (error) {
+                    if (error?.status !== 409 || index === earlier.length - 1) throw error
+                }
+            }
+            return update()
         },
     }
 }

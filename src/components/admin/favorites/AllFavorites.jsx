@@ -2,9 +2,9 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Link } from 'react-router'
 import { EmptyState, LoadError, PanelLoading } from '../AdminKit'
 import SiteSelect from '../../SiteSelect'
-import { fetchAlbumMediaPage, fetchAlbumsFiltered } from '../../../utils/api'
+import { fetchAlbumMediaPage } from '../../../utils/api'
 import { mediaPreviewSrcSet, mediaThumbnailUrl } from '../../../utils/mediaUrls'
-import { albumManageUrl, FAVORITE_ALBUMS_QUERY, loadAlbumPhotos, mediaKey } from './favoritesData'
+import { albumManageUrl, fetchFavoriteAlbums, loadAlbumPhotos, mediaKey } from './favoritesData'
 
 const PhotoLightbox = lazy(() => import('../../PhotoLightbox'))
 
@@ -46,6 +46,7 @@ export default function AllFavorites({
     const sectionsRef = useRef(sections)
     const request = useRef(0)
     const removed = useRef(new Set())
+    const removing = useRef(new Map())
     const started = useRef(false)
     const container = useRef(null)
     const focusTarget = useRef('')
@@ -85,7 +86,7 @@ export default function AllFavorites({
         const ticket = ++request.current
         let list
         try {
-            const items = await fetchAlbumsFiltered({ ...FAVORITE_ALBUMS_QUERY }, await getIdToken())
+            const items = await fetchFavoriteAlbums(getIdToken, () => ticket === request.current)
             if (ticket !== request.current) return
             list = items.filter((album) => album.type !== 'video' && Number(album.favoriteCount) > 0)
         } catch (error) {
@@ -125,9 +126,10 @@ export default function AllFavorites({
             load()
             onStaleSeen?.()
         } else if (staleAlbums?.size) {
-            // A photo taken out here may have been picked again in Swipe.
+            // A photo taken out here may have been picked again in Swipe, unless
+            // its removal is still waiting to be saved.
             for (const tag of [...removed.current]) {
-                if (staleAlbums.has(tag.slice(0, tag.indexOf('|')))) removed.current.delete(tag)
+                if (!removing.current.has(tag) && staleAlbums.has(tag.slice(0, tag.indexOf('|')))) removed.current.delete(tag)
             }
             load(new Set(staleAlbums))
             onStaleSeen?.()
@@ -182,7 +184,11 @@ export default function AllFavorites({
         focusTarget.current = neighbor ? `remove:${removalKey(album.albumId, neighbor)}` : `album:${album.albumId}`
         takeOut(album.albumId, photo)
         notify('Removed from favorites.', 'success', { action: { label: 'Undo', onClick: () => restore(album, photo) } })
-        writeFavorite(album.albumId, photo, false).then(() => onChanged?.(album.albumId), (error) => {
+        const save = writeFavorite(album.albumId, photo, false)
+        removing.current.set(tag, save)
+        save.finally(() => {
+            if (removing.current.get(tag) === save) removing.current.delete(tag)
+        }).then(() => onChanged?.(album.albumId), (error) => {
             removed.current.delete(tag)
             putBack(album.albumId, photo)
             notify(`That photo is still a favorite: ${error?.message || 'please try again.'}`, 'error')

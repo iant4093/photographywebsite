@@ -571,9 +571,19 @@ function ManageAlbums() {
         setActionError('')
         setAlbumSaving(albumId, true)
         try {
-            const updates = { title: editTitle, description: editDesc, category: editCategory }
-            if (editDate) updates.createdAt = new Date(editDate + 'T12:00:00').toISOString()
+            // Only what changed here: this list may hold values that were
+            // edited in another tab since.
+            const updates = {}
+            if (editTitle !== editOriginal.title) updates.title = editTitle
+            if (editDesc !== editOriginal.description) updates.description = editDesc
+            if (editCategory !== editOriginal.category) updates.category = editCategory
+            if (editDate && editDate !== editOriginal.date) updates.createdAt = new Date(editDate + 'T12:00:00').toISOString()
             Object.assign(updates, publishTimeChange(albums.find((album) => album.albumId === albumId)))
+            if (!Object.keys(updates).length) {
+                closeEditor(albumId)
+                setActionSuccess('Album updated.')
+                return
+            }
             const token = await getIdToken()
             const updated = await updateAlbum(token, albumId, updates)
             patchAlbum(albumId, {
@@ -581,7 +591,7 @@ function ManageAlbums() {
                 ...(updated || {}),
                 ...(Object.hasOwn(updates, 'publishAt') ? { publishAt: updated?.publishAt ?? null } : {}),
             })
-            if (editCategory !== editOriginal.category) {
+            if ((updated?.category ?? editCategory) !== editOriginal.category) {
                 // The answer has no category order, and the one from the old
                 // category would move the whole new category.
                 setAlbums((current) => {
@@ -1344,6 +1354,7 @@ function ManageAlbums() {
                                                                 editingThumbTime={editingThumbTime}
                                                                 setEditingThumbTime={setEditingThumbTime}
                                                                 onScrubberVideo={(el) => { scrubberVideoRef.current = el }}
+                                                                onScrubberRefused={renewMediaAccess}
                                                                 updatingThumb={updatingThumb}
                                                                 onSaveThumb={handleChangeVideoThumbnail}
                                                             />
