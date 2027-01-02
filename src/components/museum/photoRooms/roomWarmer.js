@@ -96,8 +96,11 @@ export function dearestFirst(scene) {
 
 // ---------------------------------------------------------------- the warmer
 
-// `shadows()` draws some of the shadow map and says when it is all there;
-// `linked()` whether every shader has been asked for.
+// What is lit looks its shadow up as it is drawn.
+const looksUpShadows = object => object.receiveShadow || [object.material].flat().some(material => material?.lights)
+
+// `shadows(how)` draws some of the shadow map and says when it is all there (null:
+// it waits for its shaders); `linked()` whether every shader has been asked for.
 export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked = () => true, pace = createGraphicsPace(gl) } = {}) {
     // Its look-alikes made one, before anything of it is compiled. (The theme's
     // code can come after the room itself, for somebody who steps straight in:
@@ -111,19 +114,30 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
     let space = MB
     let loaded = false
     let making = false
+    // Whether the last step came to nothing, and whether all has been drawn.
+    let idle = false
+    let whole = false
+    // What has been drawn, and wearing what: when the photograph comes a few things
+    // are made anew, and would have their first draw on arrival.
+    const known = new Map()
+    let rounds = 3
+    const unknown = () => dearestFirst(scene).filter(object => known.get(object) !== object.material)
+    const begin = objects => {
+        objects.forEach(object => known.set(object, object.material))
+        return museumWarmDraw(scene, view, { gl, settled: linked, objects })
+    }
     return {
         picture(texture) { pictures.push(texture) },
         // Whether a shader is being made right now.
         making: () => making && pace.behind(1),
-        // Whether another step now would come to nothing: the graphics side is still at
-        // the last one, or what is left waits for its shaders to be linked.
-        busy: () => pace.behind(1) || draw?.drew === 0,
         // Once a frame until it says true. `line`: how much may be owed at once,
         // one while somebody looks or flies, and every frame is seen; two where
         // they are waiting for the room. `hurried`: they are, so shapes go up
         // with their draws, whatever they weigh. `light`: no new shaders now.
         step({ line = 1, hurried = false, light = false } = {}) {
-            if (pace.behind(line)) return false
+            if (whole && !pictures.length) return true
+            idle = pace.behind(line)
+            if (idle) return false
             if (hurried) {
                 for (const texture of pictures.splice(0, 3)) gl.initTexture(texture)
             } else {
@@ -149,18 +163,37 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
                 }
             }
             // The shadow map first: a draw that samples a map not yet made is
-            // skipped by the driver, and prepares nothing.
+            // skipped by the driver, and prepares nothing. (While its shaders are
+            // still being linked, what casts and takes no shadow can go on.)
             if (!shaded) {
-                shaded = shadows()
-                pace.mark()
-                return false
+                const went = shadows({ hurried })
+                shaded = went === true
+                if (went !== null) pace.mark()
+                if (went !== null || !hurried) return false
             }
-            draw ??= museumWarmDraw(scene, view, { gl, settled: linked, objects: dearestFirst(scene) })
-            const done = draw(gl, { light })
+            draw ??= begin(unknown())
+            whole = draw(gl, { light, except: shaded ? null : looksUpShadows })
             making = draw.fresh > 0
             if (making) pace.mark()
-            return done && !pictures.length
+            idle = !draw.drew
+            const late = whole && rounds ? unknown() : []
+            if (late.length) {
+                rounds -= 1
+                whole = false
+                draw = begin(late)
+            }
+            return whole && !pictures.length
         },
+        // As many steps as fit in `ms`, for whoever is waiting: most of the wait was for
+        // the next frame.
+        steps(how, ms) {
+            const started = performance.now()
+            let done = this.step(how)
+            while (!done && !idle && performance.now() - started < ms) done = this.step(how)
+            return done
+        },
+        // Whether the graphics side is through with all of it.
+        through: () => !pace.behind(1),
         cancel() {
             draw?.cancel()
             pace.forget()

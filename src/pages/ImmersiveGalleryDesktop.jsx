@@ -91,7 +91,7 @@ import MuseumRoomsAhead from '../components/museum/MuseumRoomsAhead'
 import MuseumPromptsAhead from '../components/museum/MuseumPromptsAhead'
 import MuseumLoading from '../components/museum/MuseumLoading'
 import MuseumStage from '../components/museum/MuseumStage'
-import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
+import { museumRehearsedRoom, useMuseumRoomOnTheWay, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
 import { museumMoved, museumStandsStill, museumTaken } from '../utils/museumStill'
 import { ARTWORK_BLEND_KEY, joinsOneFlat, PRINT_RIPPLE_KEY } from '../components/museum/museumOneFlat'
@@ -6138,8 +6138,12 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     // The photo room in use, else the one kept built beside its album
     // (useMuseumRoomRehearsal). It mounts hidden, so React builds it at idle
     // priority a slice at a time, and is revealed a deferred render later.
-    const beside = ahead && !photoWorld ? trip.beside : rehearsalRoom
-    const keptRoom = photoWorld ?? (beside && beside.returnTo === albumWing ? beside : null)
+    // (On the way into one that was not: the last stays till the passage rests, letting go
+    // of it takes time as well.)
+    const onTheWay = useMuseumRoomOnTheWay(ahead && !photoWorld ? ahead : null)
+    const beside = ahead && !photoWorld ? [trip.beside, onTheWay] : [rehearsalRoom]
+    const keptRooms = photoWorld ? [photoWorld] : [...new Set(beside)].filter(room => room && room.returnTo === albumWing)
+    const keptRoom = keptRooms.at(-1)
     const roomOnStage = useDeferredValue(photoWorld)
     // (In a photo room everything moves, and what it is made of is there.)
     const away = Boolean(photoWorld || trip)
@@ -6494,16 +6498,17 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                 </MuseumStage>
             </group>}
             {albumWing && wing === albumWing && !trip && !touchMode && <MuseumRoomsAhead wing={albumWing} />}
-            {keptRoom && <MuseumRoomWarmup holder={keptRoomHolder} room={keptRoom} active={!trip && !isMuseumPhotoRoom(wing)} requestFrames={requestMuseumFrames} />}
-            {keptRoom && <group ref={keptRoomHolder} updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === keptRoom}>
-                <Activity key={museumVisitorSpace(keptRoom)} mode={roomOnStage && roomOnStage === keptRoom ? 'visible' : 'hidden'}>
+            {keptRoom && <MuseumRoomWarmup holder={keptRoomHolder} room={keptRoom} active={onTheWay === keptRoom || (!trip && !isMuseumPhotoRoom(wing))} onTheWay={onTheWay === keptRoom}
+                requestFrames={requestMuseumFrames} />}
+            {keptRooms.map(room => <group key={museumVisitorSpace(room)} ref={room === keptRoom ? keptRoomHolder : null} updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === room}>
+                <Activity mode={roomOnStage && roomOnStage === room ? 'visible' : 'hidden'}>
                     <Suspense fallback={null}>
-                        <MuseumPhotoRoom world={keptRoom} visible={wing === keptRoom}
+                        <MuseumPhotoRoom world={room} visible={wing === room}
                             spotlightSlots={spotlightSlots} touchMode={touchMode} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint}
                             requestFrames={requestMuseumFrames} drawPlaceholder={drawMuseumArtworkPlaceholder} />
                     </Suspense>
                 </Activity>
-            </group>}
+            </group>)}
             <RendererHealth input={touchInput} onPause={onPause} onStatus={onRendererStatus} />
             <CameraPreferenceSync preferences={preferences} touchMode={touchMode} />
             <AnticipatoryRoomPreloader

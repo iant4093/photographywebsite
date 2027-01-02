@@ -86,6 +86,24 @@ describe('photo room shadows', () => {
         run(6)
         expect(run(5)).toBe(0)
     })
+    it('says when it only waits for its shaders, and in a hurry takes every kind that is there', () => {
+        const scene = new THREE.Scene()
+        const crowd = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 2)
+        scene.add(mesh('rock', [0, 0.5, 0]), mesh('tree', [1, 0.5, 0], new THREE.MeshStandardMaterial({ alphaTest: 0.5, map: new THREE.Texture() })), crowd)
+        scene.updateMatrixWorld(true)
+        const warm = hurried => {
+            const shadows = createRoomShadows(createRoomSun(MUSEUM_PHOTO_THEMES.find(theme => theme.id === 'zen'), true))
+            const gl = renderer()
+            let linked = false
+            gl.properties = { get: () => ({ currentProgram: { isReady: () => linked } }) }
+            const said = [shadows.warm(gl, scene, { hurried }), shadows.warm(gl, scene, { hurried })]
+            linked = true
+            while (said.at(-1) !== true) said.push(shadows.warm(gl, scene, { hurried }))
+            return [said, gl.drawn]
+        }
+        expect(warm(true)).toEqual([[false, null, true], 2])
+        expect(warm(false)).toEqual([[false, null, false, false, true], 4])
+    })
     it('draws nothing but the map while the room is hidden, not even what is never culled, and leaves that as it was', () => {
         const shadows = createRoomShadows(createRoomSun(MUSEUM_PHOTO_THEMES.find(theme => theme.id === 'zen'), true))
         const scene = new THREE.Scene()

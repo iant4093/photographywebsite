@@ -1,7 +1,7 @@
 import { startTransition, useEffect, useState } from 'react'
 import { buildMuseumPhotoRoom, isMuseumPhotoRoom } from '../../utils/museumPhotoRooms'
 import { museumStillMoment, museumTaken } from '../../utils/museumStill'
-import { wantMuseumPhotoTheme } from './photoRooms/museumPhotoThemeLoader'
+import { museumPhotoThemeMade, wantMuseumPhotoTheme } from './photoRooms/museumPhotoThemeLoader'
 import { prebuildsLeft } from './photoRooms/themes/roomPrebuild'
 
 // How long a visitor looks at a print before its room is built behind the wall.
@@ -43,6 +43,26 @@ export function useMuseumRoomRehearsal({ wing, trip, focused, override }) {
         }
     }, [wanted, album, print, override])
     return room
+}
+
+// The room somebody is on their way into before it was got ready, or null for as
+// long as its scenery is still being made (roomPrebuild). With that there, React puts the
+// rest together hidden, a few milliseconds at a time, and nobody sees it in the plunge; large
+// pieces would be seen, and wait till it rests before the photograph (museumPassagePace).
+const LOOK_MS = 40
+export function useMuseumRoomOnTheWay(room) {
+    const [made, setMade] = useState(null)
+    const ready = Boolean(room) && (made === room || museumPhotoThemeMade(room.theme))
+    useEffect(() => {
+        if (!room) return undefined
+        const timer = window.setInterval(() => {
+            if (!museumPhotoThemeMade(room.theme)) return
+            window.clearInterval(timer)
+            startTransition(() => setMade(room))
+        }, LOOK_MS)
+        return () => window.clearInterval(timer)
+    }, [room])
+    return ready ? room : null
 }
 
 // The room to step into through `print`: the rehearsed one when it matches.

@@ -1,5 +1,5 @@
 import { readyOrLate } from './readyOrLate'
-import { claimPrebuilds, preferPrebuilds } from './themes/roomPrebuild'
+import { claimPrebuilds, prebuildsLeft, preferPrebuilds } from './themes/roomPrebuild'
 
 // Each photo-room theme is its own chunk: a visitor downloads only the room
 // they step into (and starts that download while looking at the print).
@@ -15,6 +15,7 @@ const IMPORTS = {
 }
 
 const loads = new Map()
+const here = new Set()
 
 // The room shell (lights, warm-up, exit portal, the theme kit) is fetched with
 // the first theme, so the gallery itself does not carry it.
@@ -36,6 +37,7 @@ function loadTheme(id) {
             // (What it fetches apart, for a season, comes with it.)
             return Promise.resolve(theme.ahead?.()).then(() => theme, () => theme)
         })
+        void Promise.all([promise, preloadMuseumPhotoRoom()]).then(() => here.add(id), () => {})
         // A failed download may be retried on the next visit.
         promise.catch(() => loads.delete(id))
         loads.set(id, promise)
@@ -47,6 +49,8 @@ export const MUSEUM_PHOTO_THEME_COMPONENTS = Object.freeze(Object.fromEntries(Ob
     .map(id => [id, readyOrLate(() => loadTheme(id))])))
 
 export const museumPhotoThemeKnown = id => loads.has(id)
+// Its code is here and its scenery made: only to be put together.
+export const museumPhotoThemeMade = id => here.has(id) && !prebuildsLeft(id)
 export const preloadMuseumPhotoTheme = id => MUSEUM_PHOTO_THEME_COMPONENTS[id]?.ahead() ?? null
 // As above, for the photograph somebody stands at: before those got ready ahead.
 export function wantMuseumPhotoTheme(id) {

@@ -118,7 +118,9 @@ const kindOf = object => {
 }
 
 // Runs a room's shadow map. `warm(gl, scene)` draws it a few casters a call
-// while the room is still hidden and returns true when done; `update(gl,
+// while the room is still hidden and returns true when done, and null where there is
+// nothing to do but wait for its shaders; `hurried`, somebody waits for it and
+// nothing moves: then it takes all it can at once. `update(gl,
 // scene, delta)`, once the room is shown, carries on where that got to, adds what the
 // room's effects made, and drops whatever turns out to move. Never more than
 // one new kind of caster at a time: each has its own program to build.
@@ -160,7 +162,8 @@ export function createRoomShadows(sun) {
     let time = -1
     let checks = 0
     // Casters let in so far, and the next few.
-    const advance = (gl, scene) => {
+    let added = 0
+    const advance = (gl, scene, hurried = false) => {
         const waiting = markRoomShadows(scene, excluded).filter(object => {
             object.castShadow = ready.has(object)
             return !object.castShadow
@@ -168,13 +171,13 @@ export function createRoomShadows(sun) {
         let fresh = false
         let count = 0
         for (const object of waiting) {
-            if (count >= CASTERS_PER_STEP) break
+            if (count >= CASTERS_PER_STEP && !hurried) break
             const kind = kindOf(object)
             if (!kinds.has(kind)) request(gl, scene, object)
             if (!linked(gl, kind)) continue
             // One kind drawn for the first time a call.
             if (!drawn.has(kind)) {
-                if (fresh) continue
+                if (fresh && !hurried) continue
                 fresh = true
                 drawn.add(kind)
             }
@@ -183,6 +186,7 @@ export function createRoomShadows(sun) {
             count += 1
         }
         if (count || !waiting.length) sun.shadow.needsUpdate = true
+        added = count
         return waiting.length <= count
     }
     // Looking away from everything, at a layer only the lights and the casters
@@ -206,9 +210,12 @@ export function createRoomShadows(sun) {
         prepare(gl, scene) {
             for (const object of markRoomShadows(scene, excluded)) if (!kinds.has(kindOf(object))) request(gl, scene, object)
         },
-        warm(gl, scene) {
+        warm(gl, scene, { hurried = false } = {}) {
             if (warmed) return true
-            if (primed) warmed = advance(gl, scene)
+            if (primed) {
+                warmed = advance(gl, scene, hurried)
+                if (!warmed && !added) return null
+            }
             primed = true
             const visible = scene.visible
             const shown = [...ready]

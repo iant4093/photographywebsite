@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { museumStandsStill, museumTaken } from '../../utils/museumStill'
 import { museumPhotoRoomWarmup } from './photoRooms/museumPhotoThemeLoader'
 import { shareRoomPrograms } from './photoRooms/sharePrograms'
-import { compileInSlices, museumSceneTextures } from './museumCompileSlices'
+import { compileInSlices, museumMeetPrograms, museumSceneTextures } from './museumCompileSlices'
 import { museumVisitorStandIns } from './museumVisitorPrograms'
 import { createGraphicsPace } from './photoRooms/graphicsPace'
 import { createRoomWarmer } from './photoRooms/roomWarmer'
@@ -11,7 +11,7 @@ import { createRoomWarmer } from './photoRooms/roomWarmer'
 // The marker a photo room mounts beside its theme once the theme is built.
 export const MUSEUM_ROOM_BUILT = 'museum-room-built'
 // How often to look for it while React builds the hidden room.
-const POLL_MS = 120
+const POLL_MS = 16
 // A first-visit draw can take a few frames' worth of time: unseen while the
 // visitor stands at a print, a stutter while they turn or walk. So none then:
 // what is left when they step in is done on the way, in smaller steps.
@@ -26,7 +26,10 @@ const HURRIED = { line: 1, hurried: true }
 // do this itself until it is shown, which put a second or more of first-visit
 // compiling into the passage. `holder` is the group around the hidden room.
 // Whatever is left when the visitor steps in, the room finishes on the way.
-export default function MuseumRoomWarmup({ holder, room, active, requestFrames }) {
+// `onTheWay`: they are stepping in already. The first half of each shader is made beside
+// everything else: each is asked for, and asked about once it is there, one a frame;
+// nothing is drawn or sent before the passage rests.
+export default function MuseumRoomWarmup({ holder, room, active, onTheWay = false, requestFrames }) {
     const gl = useThree(state => state.gl)
     const scene = useThree(state => state.scene)
     const camera = useThree(state => state.camera)
@@ -41,7 +44,8 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
         museumTaken('rehearsal', true)
         const begin = () => {
             const target = holder.current?.children.find(child => child.isScene)
-            if (!target?.getObjectByName(MUSEUM_ROOM_BUILT)) {
+            // (It stands right in the room.)
+            if (!target?.children.some(child => child.name === MUSEUM_ROOM_BUILT)) {
                 timer = window.setTimeout(begin, POLL_MS)
                 return
             }
@@ -57,6 +61,16 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
             view.updateMatrixWorld()
             arrival.fov = 110
             arrival.updateProjectionMatrix()
+            if (onTheWay) {
+                const links = createGraphicsPace(gl)
+                shareRoomPrograms(target, 'room')
+                target.userData.prepareShadows?.(gl, target)
+                const way = { asked: false, meet: museumMeetPrograms(target) }
+                job.current = way
+                void compileInSlices(gl, target, arrival, view, { programsPerSlice: 1, cancelled: () => cancelled, pace: { mark: links.mark, behind: () => links.behind() } })
+                    .then(() => { way.asked = true }, () => {})
+                return
+            }
             const next = { painting: 0, compiled: false, warmer: null }
             job.current = next
             for (const texture of museumSceneTextures(target)) {
@@ -71,10 +85,11 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
             visitors.current?.dispose()
             visitors.current = museumVisitorStandIns(scene)
             if (visitors.current) target.add(visitors.current.group)
-            target.userData.prepareShadows?.(gl, target)
+            const { prepareShadows, warmShadows } = target.userData
+            prepareShadows?.(gl, target)
             // (What waits for which: as in MuseumPhotoRoom.)
             const [pace, links] = [createGraphicsPace(gl), createGraphicsPace(gl)]
-            next.warmer = createRoomWarmer(gl, target, arrival, { shadows: () => target.userData.warmShadows?.(gl, target) ?? true, linked: () => next.compiled, pace })
+            next.warmer = createRoomWarmer(gl, target, arrival, { shadows: () => warmShadows ? warmShadows(gl, target) : true, linked: () => next.compiled, pace })
             void compileInSlices(gl, target, arrival, view, { programsPerSlice: 1, cancelled: () => cancelled, pace: { mark: links.mark, behind: () => next.warmer.making() || links.behind() } }).then(() => {
                 if (cancelled) return
                 next.compiled = true
@@ -90,7 +105,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
             job.current?.warmer?.cancel()
             job.current = null
         }
-    }, [active, camera, gl, holder, requestFrames, room, scene])
+    }, [active, camera, gl, holder, onTheWay, requestFrames, room, scene])
     // (The room lets go of its own shapes: MuseumStage.)
     useEffect(() => () => {
         visitors.current?.dispose()
@@ -100,13 +115,14 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
         const current = job.current
         if (!current) return
         requestFrames(2)
+        if (current.meet) {
+            if (!current.meet() && current.asked) job.current = null
+            return
+        }
         if (!museumStandsStill(STILL_MS)) return
         // As many steps as fit in, and the shaders first of all: they are what takes
         // long, and whoever steps in before they are made waits for them.
-        const started = performance.now()
-        let done
-        do done = current.warmer.step(HURRIED)
-        while (!done && !current.warmer.busy() && performance.now() - started < STEPS_MS)
+        const done = current.warmer.steps(HURRIED, STEPS_MS)
         // (Some of its pictures may still be being painted.)
         if (!done || current.painting) return
         job.current = null
