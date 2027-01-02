@@ -7,7 +7,7 @@ import { preloadAlbumRoute } from '../utils/routePreload'
 import { isWithinRecentDays } from '../utils/date'
 import { registerMobileAlbumPreview } from '../utils/mobileAlbumPreview'
 import { canRunAlbumPreview, MOBILE_PREVIEW_QUERY } from '../utils/albumPreviewPolicy'
-import { albumPath } from '../utils/albumRoutes'
+import { albumHandle, albumPath } from '../utils/albumRoutes'
 import { formatAlbumDate } from '../utils/galleryFormatting'
 import { handlePointerTilt } from '../utils/pointerTilt'
 
@@ -39,7 +39,9 @@ function AlbumCard({
     const preloadRoute = useCallback(() => {
         void preloadAlbumRoute(album)
     }, [album])
-    const prefetchDetail = useCallback(() => prefetchPublicAlbum(albumId), [albumId])
+    // The address the album page will ask for, so opening it reuses this answer.
+    const handle = albumHandle(album)
+    const prefetchDetail = useCallback(() => prefetchPublicAlbum(handle), [handle])
     const cancelPrefetch = useCallback(() => {
         if (intentTimer.current !== null) window.clearTimeout(intentTimer.current)
         intentTimer.current = null

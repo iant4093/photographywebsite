@@ -5,6 +5,7 @@ import { prefetchPublicAlbum } from '../utils/api'
 import { start as startVideoHoverPreview } from '../utils/albumVideoHoverPreview'
 import { registerMobileAlbumPreview } from '../utils/mobileAlbumPreview'
 import { canRunAlbumPreview } from '../utils/albumPreviewPolicy'
+import { albumHandle } from '../utils/albumRoutes'
 
 export default function VideoAlbumCard({ album }) {
     const wrapperRef = useRef(null)
@@ -30,7 +31,7 @@ export default function VideoAlbumCard({ album }) {
             container: wrapperRef.current?.querySelector('.album-card-image'),
             album,
             trigger,
-            loadDetail: () => prefetchPublicAlbum(album.albumId),
+            loadDetail: () => prefetchPublicAlbum(albumHandle(album)),
             onPlaybackStart: () => setPlayOverlayVisible(false),
             onPlaybackEnd: () => setPlayOverlayVisible(true),
         })

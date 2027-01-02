@@ -101,6 +101,7 @@ function ManageAlbums() {
     const setType = useCallback((value) => updateParams({ type: value, album: null }), [updateParams])
 
     const [users, setUsers] = useState([])
+    const [usersChecked, setUsersChecked] = useState(false)
     const [userSearch, setUserSearch] = useState('')
     const [viewMode, setViewMode] = useNavigationState('viewMode', 'manage')
 
@@ -193,6 +194,8 @@ function ManageAlbums() {
                 setUsers(page.users)
             } catch (err) {
                 if (err?.name !== 'AbortError') console.error('Failed to load users:', err)
+            } finally {
+                if (!controller.signal.aborted) setUsersChecked(true)
             }
         }
         load()
@@ -214,7 +217,9 @@ function ManageAlbums() {
     const {
         albums, setAlbums, patch: patchCatalogAlbum, remove: removeCatalogAlbum, restore: restoreCatalogAlbum,
         loading, loadingMore, refreshing, catalogError, retry: retryCatalog,
-    } = useAdminAlbumCatalog(catalogParams, getIdToken, scope === 'public' || scope === 'unlisted' ? '' : scope)
+    } = useAdminAlbumCatalog(catalogParams, getIdToken, scope === 'public' || scope === 'unlisted' ? '' : scope,
+    // A client's albums are found by account. Wait for the account list, so they are not loaded twice.
+    scope === 'public' || scope === 'unlisted' || Boolean(selectedOwnerSub) || usersChecked)
     const catalogKey = `${scope}:${typeFilter}`
     const catalogKeyRef = useRef(catalogKey)
     useEffect(() => { catalogKeyRef.current = catalogKey }, [catalogKey])

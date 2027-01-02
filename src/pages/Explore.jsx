@@ -30,6 +30,7 @@ import {
     resolveMediaDownloadUrl,
     startBrowserDownload,
 } from '../utils/mediaUrls'
+import './ExploreShared.css'
 import './Explore.css'
 import { shareUrlForAlbumPhoto } from '../utils/share'
 import { saveVerticalScroll } from '../utils/scroll'
