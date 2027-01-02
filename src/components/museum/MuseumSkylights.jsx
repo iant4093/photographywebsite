@@ -192,7 +192,7 @@ const GLASS_UNIFORMS = {
 // One material of each kind serves every room (one program each).
 const GLASS_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     uniforms: GLASS_UNIFORMS, vertexShader: MUSEUM_SKYLIGHT_GLASS_VERTEX, fragmentShader: MUSEUM_SKYLIGHT_GLASS_FRAGMENT,
-}))
+}), 'mesh', { unseen: true })
 const SHAFT_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     uniforms: SHAFT_UNIFORMS, vertexShader: SHAFT_VERTEX, fragmentShader: SHAFT_FRAGMENT,
     side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,

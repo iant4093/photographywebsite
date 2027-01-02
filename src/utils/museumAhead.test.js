@@ -41,6 +41,18 @@ it('spares a slow or metered connection', async () => {
     expect(supportsImmersiveGallery).not.toHaveBeenCalled()
 })
 
+it('goes on behind the start panel while the pointer is on its way to a button', async () => {
+    const { museumArrived, museumQuietFor, museumUntouchedFor } = await import('./museumAhead')
+    museumArrived()
+    await vi.advanceTimersByTimeAsync(400)
+    window.dispatchEvent(new Event('pointermove'))
+    expect([museumQuietFor(300), museumUntouchedFor(300)]).toEqual([false, true])
+    window.dispatchEvent(new Event('pointerdown'))
+    expect(museumUntouchedFor(300)).toBe(false)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(museumUntouchedFor(300)).toBe(true)
+})
+
 it('builds nothing while the page is being used, until the gallery is there', async () => {
     const { museumArrived, museumMayBuild, prepareImmersiveGallery } = await import('./museumAhead')
     prepareImmersiveGallery()

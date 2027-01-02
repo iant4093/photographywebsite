@@ -97,10 +97,10 @@ const places = attributes => [...attributes].reduce((sum, [name, text]) => sum +
 const MOST = 9000
 // The gallery's own, that are there as soon as its code is: put together before
 // there is a scene, and built ahead (museumKindling). `as`: what wears it
-// (a mesh, points, or a repeated one).
+// (a mesh, points, or a repeated one). `unseen`: not to be seen from the entrance.
 export const museumEarlyEffects = []
-export function earlyEffect(material, as = 'mesh') {
-    museumEarlyEffects.push({ material, as })
+export function earlyEffect(material, as = 'mesh', { unseen = false } = {}) {
+    museumEarlyEffects.push({ material, as, unseen })
     return material
 }
 

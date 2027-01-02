@@ -7,9 +7,12 @@ import { loadGalleryCode, loadGalleryRoute } from './routePreload'
 // that take the graphics side longest, while somebody is still reading Explore.
 // They are remembered by the browser and its driver, so the gallery that opens
 // finds them there.
-const ahead = { arrived: false, touched: 0, code: null, pictures: false }
+const ahead = { arrived: false, touched: 0, pressed: 0, code: null, pictures: false }
 const INPUT = ['pointermove', 'pointerdown', 'wheel', 'scroll', 'touchmove', 'keydown']
-const touch = () => { ahead.touched = performance.now() }
+const touch = event => {
+    ahead.touched = performance.now()
+    if (event?.type !== 'pointermove') ahead.pressed = ahead.touched
+}
 const listen = on => INPUT.forEach(name => window[on ? 'addEventListener' : 'removeEventListener'](name, touch, { passive: true, capture: true }))
 
 // The gallery itself is here: what it opens with waits for no quiet moment.
@@ -20,6 +23,8 @@ export function museumArrived() {
 }
 export const museumHasArrived = () => ahead.arrived
 export const museumQuietFor = ms => performance.now() - ahead.touched > ms && !document.hidden
+// (A pointer on its way to a button moves nothing on the page.)
+export const museumUntouchedFor = ms => performance.now() - ahead.pressed > ms && !document.hidden
 
 // Building a shader holds up whatever else is drawn for a tenth of a second or
 // two: not while the page is being scrolled, or a card leans after the pointer.

@@ -1,5 +1,8 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+
+const transitions = vi.hoisted(() => ({ held: null }))
+vi.mock('react', async original => ({ ...await original(), startTransition: run => { if (transitions.held) transitions.held.push(run); else run() } }))
 import useMuseumPreparation from './useMuseumPreparation'
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
@@ -75,4 +78,24 @@ it('prepares an approaching bay even while movement remains held', async () => {
     await act(async () => vi.advanceTimersByTime(1000))
     expect(prepare).toHaveBeenCalledOnce()
     expect(result.current.constructed.has('d')).toBe(false)
+})
+
+it('leaves no room waiting when another is asked for before the last has been put up', async () => {
+    vi.useFakeTimers()
+    const rooms = ['a', 'b', 'c'].map(id => ({ id }))
+    const prepare = vi.fn().mockResolvedValue()
+    const props = { rooms, initialIds: [], nearbyIds: ['a'], enabled: true, busy: () => false, prepare, onError: vi.fn() }
+    const { result, rerender } = renderHook(useMuseumPreparation, { initialProps: props })
+    // Both asked for before React gets to either.
+    transitions.held = []
+    await act(async () => vi.advanceTimersByTime(1))
+    rerender({ ...props, nearbyIds: ['b'] })
+    await act(async () => vi.advanceTimersByTime(1))
+    const held = transitions.held
+    transitions.held = null
+    expect(held).toHaveLength(2)
+    await act(async () => held.forEach(run => run()))
+    for (let turn = 0; turn < 6; turn += 1) await act(async () => vi.advanceTimersByTime(250))
+    expect([...result.current.ready].sort()).toEqual(['a', 'b', 'c'])
+    expect(prepare).toHaveBeenCalledTimes(3)
 })
