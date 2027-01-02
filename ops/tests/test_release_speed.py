@@ -200,6 +200,7 @@ class BackendScopeTests(unittest.TestCase):
         self.assertFalse(backend_scope.requires_backend(A, B, git=git))
         self.assertEqual(git.call_args.args[0][-3:], [A, B, '--'])
         for path in ['backend/tests/test_handler.py', 'ops/tests/test_waf.py', 'README.md', 'ops/CI_CD.md',
+                     'scripts/build-raw-decoder.py', 'docs/screenshots/home.webp',
                      'ops/ci_bootstrap_template.yaml', 'ops/cloudfront_frontend.py', 'ops/feature_costs.json',
                      'ops/ci/artifact_budgets.json', 'ops/ci/audit_stacks.json', 'ops/ci/frontend_edge_contract.json']:
             with self.subTest(skips=path):

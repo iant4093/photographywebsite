@@ -3,8 +3,10 @@
 
 The edge holds the SPA shell for a day and the album/video social documents
 (which embed the shell's hashed asset names) for up to an hour, so any change
-invalidates the single wildcard path `/*` (one billable path). An unchanged
-redeploy creates no invalidation.
+invalidates those, plus the folders of fixed-name files that changed. Photos
+under /media share the distribution and keep their copies: their names never
+change. Invalidation paths are free up to 1,000 a month, so the list stays
+short. An unchanged redeploy creates no invalidation.
 
 The published manifest advances only AFTER CloudFront invalidation completes.
 An interrupted deployment therefore repeats the outstanding invalidations.
@@ -27,7 +29,27 @@ from ops.ci.release_guard import frontend_upload_plan, sha256_file  # noqa: E402
 from ops.ci.aws_requests import client, parallel_map  # noqa: E402
 
 PUBLISHED_KEY = "_deployment/frontend-manifest.json"
-PURGE_PATHS = ("/*",)
+# The shell, which every page address is rewritten to, the public API, and the
+# album and video documents that embed the shell.
+SHELL_PURGE_PATHS = ("/", "/index.html", "/api/public/*", "/album/*", "/video/*")
+# Folders whose files keep their names from one release to the next.
+STABLE_FOLDERS = (".well-known/", "apps/", "images/", "licenses/", "assets/museum/")
+
+
+def purge_paths(names):
+    """The fewest edge paths that cover these changed or removed files."""
+    paths = set()
+    for name in names:
+        folder = next((folder for folder in STABLE_FOLDERS if name.startswith(folder)), None)
+        if folder:
+            paths.add(f"/{folder}*")
+        elif "/" not in name:
+            paths.add(f"/{name}")
+        elif name.count("/") != 1 or not name.startswith("assets/"):
+            # An unknown folder: clear everything rather than miss a file.
+            return ["/*"]
+        # Otherwise a hashed file, whose name changes with its content.
+    return [*SHELL_PURGE_PATHS, *sorted(paths.difference(SHELL_PURGE_PATHS))]
 
 
 def plan_changes(root, previous, live=None):
@@ -42,7 +64,9 @@ def plan_changes(root, previous, live=None):
     # while leaving the last successful publication marker unchanged.
     changed = [item for item in uploads if (item["path"] in unpublished if live is None
                else not matches_object(root / item["path"], item, live.get(item["path"], {})))]
-    paths = list(PURGE_PATHS) if unpublished or changed else []
+    # A file this release no longer has must not keep being served either.
+    touched = unpublished | {item["path"] for item in changed} | (old.keys() - files.keys())
+    paths = purge_paths(touched) if touched else []
     manifest = {"version": 1, "files": files}
     identity = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     return {"uploads": changed, "manifest": manifest,
