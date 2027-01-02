@@ -1,3 +1,4 @@
+import { clampedPixels } from './canvas'
 import { decodeBudget, validateDimensions } from './decodeSafety'
 
 export async function decodeStandardFile(file, options = {}) {
@@ -14,12 +15,15 @@ export async function decodeStandardFile(file, options = {}) {
         canvas.height = bitmap.height
         const context = canvas.getContext('2d', { willReadFrequently: true, alpha: false })
         context.drawImage(bitmap, 0, 0)
-        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+        const { data: pixels, width, height } = context.getImageData(0, 0, canvas.width, canvas.height)
+        // Full-size canvases are large; give the memory back at once.
+        canvas.width = 0
+        canvas.height = 0
         const exif = await budget.wait(exifr.parse(file, { tiff: true, exif: true }).catch(() => null))
         return {
             pixels,
-            width: canvas.width,
-            height: canvas.height,
+            width,
+            height,
             metadata: {
                 make: exif?.Make,
                 model: exif?.Model,
@@ -44,11 +48,13 @@ export function makePreviewSource(source, maxEdge = 1800) {
     const input = document.createElement('canvas')
     input.width = source.width
     input.height = source.height
-    input.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(source.pixels), source.width, source.height), 0, 0)
+    input.getContext('2d').putImageData(new ImageData(clampedPixels(source.pixels), source.width, source.height), 0, 0)
     const output = document.createElement('canvas')
     output.width = Math.max(1, Math.round(source.width * scale))
     output.height = Math.max(1, Math.round(source.height * scale))
     output.getContext('2d').drawImage(input, 0, 0, output.width, output.height)
+    input.width = 0
+    input.height = 0
     return {
         width: output.width,
         height: output.height,

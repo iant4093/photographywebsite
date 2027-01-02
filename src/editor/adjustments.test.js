@@ -34,6 +34,15 @@ describe('browser editor adjustments', () => {
         expect(output[7]).toBe(255)
     })
 
+    it('clamps highlights before color edits like the preview', () => {
+        const pixel = new Uint8ClampedArray([250, 120, 60, 255])
+        const colored = processImagePixels(pixel, 1, 1, { ...freshAdjustments(), exposure: 0.7, saturation: 10 })
+        expect([...colored.slice(0, 3)]).toEqual([255, 195, 97])
+        const grey = processImagePixels(pixel, 1, 1, { ...freshAdjustments(), exposure: 1, blackAndWhite: true })
+        const expected = processImagePixels(new Uint8ClampedArray([255, 240, 120, 255]), 1, 1, { ...freshAdjustments(), blackAndWhite: true })
+        expect([...grey]).toEqual([...expected])
+    })
+
     it('copies untouched pixels exactly and reports bounded processing progress', () => {
         const pixels = new Uint8ClampedArray([12, 34, 56, 78, 210, 190, 170, 255])
         const progress = []

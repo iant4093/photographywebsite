@@ -1,3 +1,10 @@
+// The same pixels as the type a canvas takes, without a second copy of them.
+export function clampedPixels(pixels) {
+    if (pixels instanceof Uint8ClampedArray) return pixels
+    if (pixels instanceof Uint8Array) return new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.length)
+    return new Uint8ClampedArray(pixels)
+}
+
 export function dimensionsForGeometry(width, height, geometry) {
     const cropWidth = Math.max(1, Math.round(width * geometry.crop.width))
     const cropHeight = Math.max(1, Math.round(height * geometry.crop.height))
@@ -12,6 +19,21 @@ export function fittedGeometryDimensions(width, height, geometry, maxWidth = Inf
         width: Math.max(1, Math.round(natural.width * scale)),
         height: Math.max(1, Math.round(natural.height * scale)),
     }
+}
+
+// How much larger a straightened or tilted photo must be drawn to reach every
+// corner of the frame.
+export function coverScale(width, height, drawWidth, drawHeight, rotation, skewX, skewY) {
+    const cos = Math.cos(rotation)
+    const sin = Math.sin(rotation)
+    const determinant = 1 - skewX * skewY
+    let scale = 1
+    for (const side of [-1, 1]) {
+        const x = (width * cos + side * height * sin) / determinant
+        const y = (side * height * cos - width * sin) / determinant
+        scale = Math.max(scale, Math.abs(x - skewX * y) / drawWidth, Math.abs(y - skewY * x) / drawHeight)
+    }
+    return scale > 1.000001 ? scale : 1
 }
 
 export function drawGeometryAtSize(source, target, geometry, targetWidth, targetHeight) {
@@ -39,7 +61,9 @@ export function drawGeometryAtSize(source, target, geometry, targetWidth, target
     context.transform(1, skewY, skewX, 1, 0, 0)
     const drawWidth = turns % 2 ? target.height : target.width
     const drawHeight = turns % 2 ? target.width : target.height
-    context.drawImage(source, sourceX, sourceY, sourceCropWidth, sourceCropHeight, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight)
+    const cover = coverScale(target.width, target.height, drawWidth, drawHeight, rotation, skewX, skewY)
+    context.drawImage(source, sourceX, sourceY, sourceCropWidth, sourceCropHeight,
+        -drawWidth * cover / 2, -drawHeight * cover / 2, drawWidth * cover, drawHeight * cover)
     context.restore()
     return target
 }
