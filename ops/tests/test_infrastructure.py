@@ -628,7 +628,8 @@ class DataProtectionTests(unittest.TestCase):
 
     def test_protected_media_signers_have_get_object_and_exact_range_cors(self) -> None:
         for logical_id in (
-            "GetAlbumsFunction", "GetAlbumFunction", "GetSharedAlbumFunction", "UpdateAlbumFunction"
+            "GetAlbumsFunction", "GetAlbumFunction", "GetSharedAlbumFunction", "UpdateAlbumFunction",
+            "DeleteImagesFunction",
         ):
             self.assertIn("s3:GetObject", resource_block(logical_id))
         bucket = resource_block("ImagesBucket")
