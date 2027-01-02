@@ -1,9 +1,13 @@
+import { useState } from 'react'
+import { AlbumQrContext } from '../context/albumQr'
 import useMediaQuery from '../hooks/useMediaQuery'
 import './DisclosureMotion.css'
 import './AlbumHeader.css'
 
 export default function AlbumHeader({ title, details, actions, className, titleClassName, compact = true }) {
     const narrow = useMediaQuery('(max-width: 767.98px)')
+    const qr = useState(false)
+    const sharedActions = <AlbumQrContext value={qr}>{actions}</AlbumQrContext>
 
     if (narrow && compact) {
         return (
@@ -19,7 +23,7 @@ export default function AlbumHeader({ title, details, actions, className, titleC
                     </summary>
                     <div className="linen-album-details-content">
                         <div>{details}</div>
-                        {actions}
+                        {sharedActions}
                     </div>
                 </details>
             </div>
@@ -29,7 +33,7 @@ export default function AlbumHeader({ title, details, actions, className, titleC
     return (
         <div className={`linen-gallery-header ${className}`}>
             <div className={titleClassName}>{title}{details}</div>
-            {actions}
+            {sharedActions}
         </div>
     )
 }

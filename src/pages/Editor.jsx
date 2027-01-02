@@ -856,6 +856,9 @@ export default function Editor() {
     const pasteSettings = async () => {
         try {
             const settings = parseSettings(await navigator.clipboard.readText())
+            const { aspect } = settings.geometry
+            // A ratio's crop is stored as shares of the photo it came from.
+            if (source && aspect !== 'free') settings.geometry.crop = cropForAspect(source.width, source.height, aspect)
             commit(settings.adjustments, settings.geometry)
             setStatus('Settings pasted')
         } catch (clipboardError) { setError(clipboardError.message) }

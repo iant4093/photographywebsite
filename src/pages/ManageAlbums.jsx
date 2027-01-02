@@ -558,7 +558,8 @@ function ManageAlbums() {
             } else {
                 patchAlbum(album.albumId, { ...updates, ...(updated || {}), publishAt: updated?.publishAt ?? null })
             }
-            setActionSuccess(message)
+            // A cancel can come after the publish time; the answer knows.
+            setActionSuccess(updated?.visibility === 'public' ? 'Album published.' : message)
         } catch (err) {
             setActionError(err.message)
         } finally {

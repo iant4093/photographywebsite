@@ -688,6 +688,48 @@ describe('VideoPlayer', () => {
     expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled()
   })
 
+  it('returns to the moment of the first pick when a second comes before the stream loads', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably')
+    const master = [
+      '#EXTM3U',
+      '#EXT-X-STREAM-INF:BANDWIDTH=6500000,RESOLUTION=1920x1080',
+      'movie_1080p.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=3500000,RESOLUTION=1280x720',
+      'movie_720p.m3u8',
+    ].join('\n')
+    fetch.mockResolvedValue({ ok: true, text: async () => master })
+    const first = { url: 'https://x.test/raw.mp4', hlsUrl: 'https://x.test/v2/movie.m3u8' }
+    const { container, rerender } = render(<VideoPlayer videoInfo={first} />)
+    const video = container.querySelector('video')
+    fireEvent.loadedMetadata(video)
+    const control = await screen.findByRole('combobox', { name: 'Video quality' })
+    Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 12 })
+    const load = () => {
+      video.currentTime = 0
+      video.playbackRate = 1
+      fireEvent.loadedMetadata(video)
+    }
+
+    video.playbackRate = 1.5
+    selectChoice(control, 'https://x.test/v2/movie_720p.m3u8')
+    video.currentTime = 0
+    selectChoice(control, 'https://x.test/v2/movie_1080p.m3u8')
+    expect(video.src).toBe('https://x.test/v2/movie_1080p.m3u8')
+    load()
+    expect(video.currentTime).toBe(12)
+    expect(video.playbackRate).toBe(1.5)
+
+    // A later pick keeps its own moment, and the next video starts at 0.
+    video.currentTime = 20
+    selectChoice(control, 'auto')
+    load()
+    expect(video.currentTime).toBe(20)
+    rerender(<VideoPlayer videoInfo={{ url: 'https://x.test/next.mp4', hlsUrl: 'https://x.test/v2/next.m3u8' }} />)
+    load()
+    expect(video.currentTime).toBe(0)
+    expect(video.playbackRate).toBe(1)
+  })
+
   it('does nothing without any playable URL', () => {
     const { container } = render(<VideoPlayer videoInfo={{}} />)
     expect(container.querySelector('video')).not.toHaveAttribute('src')

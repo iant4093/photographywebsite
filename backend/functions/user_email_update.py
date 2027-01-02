@@ -118,15 +118,15 @@ def _advance(table, cognito, pool, subject, operation, context, request=None, ev
         if same and pending.get('phase') == 'complete':
             return _finish(table, key, subject, pending)
         if not same or pending.get('phase') == 'rejected':
-            # An explicit retry may retry a rejected request, but cannot reset
-            # its age bound. Correcting the address creates a new operation.
+            # An explicit retry keeps a rejected request's age bound for a day,
+            # then starts over. Correcting the address creates a new operation.
             clock = {name:pending[name] for name in ('continuationStartedAt', 'scheduledUntil')
                      if same and name in pending}
+            if clock and cleanup_work.time.time() - int(clock.get('continuationStartedAt', 0)) >= 86400:
+                clock = {}
             pending = {'operation':operation, 'id':operation, 'subject':subject,
                 'username':username, 'oldEmail':old_email, 'newEmail':new_email,
                 'phase':'pin', 'position':0, 'updated':0, 'audit':cleanup_work.audit_context(event), **clock}
-            if clock and cleanup_work.time.time() - int(clock.get('continuationStartedAt', 0)) >= 86400:
-                raise MediaMutationBusy('This request expired. Reload the user list and review the change.')
         if pending['phase'] == 'pending':
             # Upgrade a legacy receipt using a fresh consistent scan. Pinning is
             # idempotent, including when Cognito already accepted the change.
