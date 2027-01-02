@@ -46,9 +46,18 @@ export function thirdPartyLicenses() {
                     if (directory) roots.add(directory)
                 }
             }
-            // Font CSS and binary URL imports can be emitted solely as assets.
+            // Fonts reach the bundle through the stylesheet, as files without a module.
+            for (const output of Object.values(bundle)) {
+                for (const name of output.type === 'asset' ? output.originalFileNames : []) {
+                    const directory = packageRoot(resolve(root, name))
+                    if (directory) roots.add(directory)
+                }
+            }
+            // Tailwind's base styles ship inside the stylesheet.
+            roots.add(join(root, 'node_modules/tailwindcss'))
+            // Binary URL imports can be emitted solely as assets.
             for (const id of this.getModuleIds()) {
-                if (!id.includes('@fontsource') && !id.includes('rawconvert-wasm/')) continue
+                if (!id.includes('rawconvert-wasm/')) continue
                 const directory = packageRoot(id)
                 if (directory) roots.add(directory)
             }
@@ -66,7 +75,7 @@ export function thirdPartyLicenses() {
                 if (actual !== expected) this.error(`RAW source/artifact checksum mismatch: ${file}. Rebuild with scripts/build-raw-decoder.py.`)
             }
             const sections = [
-                'THIRD-PARTY SOFTWARE NOTICES — Ian Truong Photography',
+                'THIRD-PARTY SOFTWARE NOTICES - Ian Truong Photography',
                 'These licenses apply to the identified software, not the photographs. Generated from the packages included in this website build.',
                 ...packages.map(pkg => `${pkg.name} ${pkg.version}\nLicense: ${pkg.license || 'See text below'}\n\n${pkg.texts.join('\n\n')}`),
                 `RAW decoder: LibRaw ${rawManifest.librawVersion}, distributed under CDDL-1.0.\nUnmodified LibRaw source: /licenses/libraw-source.tar.gz\nSite-authored adapter source: /licenses/raw-decoder-bindings.cpp\nBuild script: /licenses/build-raw-decoder.py\nCompiler, build flags and checksums: /licenses/raw-decoder-build.json\nBuild command: python3 scripts/build-raw-decoder.py (available in the site source repository).\nThe npm rawconvert-wasm JavaScript worker/wrapper is used under MIT; its prebuilt native core is replaced with the core built from these supplied sources.`,

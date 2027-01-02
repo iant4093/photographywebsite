@@ -82,6 +82,11 @@ export default function PhotoApi() {
                     <p>Use <code>bytes</code> to check the size first and reuse the downloaded file when you need the same photo again.</p>
                 </section>
 
+                <section className="mt-10" aria-labelledby="photo-api-use">
+                    <h2 id="photo-api-use" className="font-serif text-3xl text-charcoal">Use the photos</h2>
+                    <p>The API includes only photos from public albums. Personal use needs no credit. Commercial use needs clear credit, such as “Photo: Ian Truong.” See <Link to="/terms">Terms &amp; Photo Use</Link>.</p>
+                </section>
+
                 <section className="mt-10" aria-labelledby="photo-api-errors">
                     <h2 id="photo-api-errors" className="font-serif text-3xl text-charcoal">Errors and limits</h2>
                     <p><code>400</code> means a query parameter, size, or <code>cursor</code> is invalid or out of range. <code>404</code> means the requested pool has no eligible photos. Slow down if you receive <code>403</code> or <code>429</code> during repeated requests. If the service returns <code>503</code>, wait before trying again.</p>
