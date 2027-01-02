@@ -9,7 +9,7 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 from unittest import mock
@@ -148,6 +148,28 @@ class CopyTest(SiteCase):
         sync.run()
         self.assertFalse([path for path in self.normal.requests if "/media/albums/" in path or "/previews/" in path])
 
+    def test_a_video_in_one_file_is_downloaded_once(self):
+        sync.run()
+        pieces = [path for path in self.normal.requests if path.endswith("clip_720p.ts")]
+        self.assertEqual(len(pieces), 3)
+        self.assertEqual(len(set(pieces)), 3)
+
+    def test_a_video_that_was_not_ready_is_tried_again_within_the_hour(self):
+        sync.run()
+        files = self.files()
+        plan = sync.wanted_files(store.read_json("catalog.json", {}))
+        size = next(key for key, _address, _kind, how in plan if how == 720)
+        del files[size]
+        with mock.patch.dict(fixture.video_files()):
+            del fixture.video_files()["clip.m3u8"]
+            sync.copy_files(Source(), plan, files)
+        self.assertTrue(files[size]["waiting"])
+        # Anything that failed after its download still waits a day.
+        for record, minutes, tried in (({"waiting": True}, 30, False), ({"waiting": True}, 90, True), ({}, 90, False)):
+            files[size] = {**record, "failed": (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()}
+            sync.copy_files(Source(), plan, files)
+            self.assertEqual("file" in files[size], tried)
+
 
 class LimitTest(SiteCase):
     full_quality = 0
@@ -158,6 +180,26 @@ class LimitTest(SiteCase):
         page = self.page("/album/smith-rock")
         self.assertNotIn("/zip/", page)
         self.assertIn("from the normal site", self.page(f"/album/smith-rock/{fixture.identifier('Smith Rock-4')}"))
+
+    def test_an_album_still_being_prepared_waits_for_its_web_sizes(self):
+        photos, films = "Autumn in the Gorge", "Coast road"
+        self.normal.converting = {photos, films}
+        self.assertEqual(sync.run(), 0)
+        original = f"/media/albums/{fixture.album_id(photos)}/original/"
+        copied = {path for path in self.normal.requests if path.startswith(original)}
+        images = next(images for summary, images in self.normal.albums("photo") if summary["title"] == photos)
+        narrow = [image["url"].removeprefix(self.normal.address) for image in images if image["width"] < 1920]
+        self.assertEqual(copied, set(narrow))  # Too small to ever get web sizes.
+        check.run()
+        # Nothing in the album list changes when they are ready.
+        self.normal.converting = set()
+        self.normal.requests.clear()
+        self.assertEqual(sync.run(), 0)
+        for path in (f"/media/previews/{fixture.album_id(photos)}/", f"/media/albums/{fixture.album_id(films)}/0/clip.m3u8"):
+            self.assertTrue([request for request in self.normal.requests if request.startswith(path)], path)
+        self.normal.requests.clear()
+        sync.run()
+        self.assertFalse([path for path in self.normal.requests if path.startswith("/api/public/albums/")])
 
     def test_copying_stops_at_the_monthly_limit(self):
         with mock.patch.object(config, "WEB_COPY_LIMIT", 300_000):
