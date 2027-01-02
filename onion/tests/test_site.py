@@ -111,6 +111,27 @@ class CopyTest(SiteCase):
         self.normal.refuse_albums = True
         self.assertEqual(sync.run(), 1)
         self.assertIn("Prague", self.page("/"))
+        # After a few refusals in a row it stops asking until the next run.
+        asked = [path for path in self.normal.requests if path.startswith("/api/public/albums/")]
+        self.assertEqual(len(asked) - 8, sync.FAILED_ALBUMS)
+
+    def test_an_album_made_private_goes_even_when_another_album_fails(self):
+        sync.run()
+        catalog = store.read_json("catalog.json", {})
+        for record in catalog["albums"].values():
+            record["checked"] = "2020-01-01T00:00:00Z"
+        store.write_json("catalog.json", catalog)
+        self.normal.hidden.add("Prague 2026")
+        self.normal.refuse_albums = True
+        self.assertEqual(sync.run(), 1)
+        self.assertIn("could not be read", store.read_json("sync.json", {})["problem"])
+        self.assertFalse((self.data / "current" / "www" / "album" / "prague-2026").exists())
+        self.assertNotIn("Prague", self.page("/"))
+        self.assertIn("Smith Rock", self.page("/"))
+        # Nothing of the album that stayed was lost, and the next good run is clean.
+        self.normal.refuse_albums = False
+        self.assertEqual(sync.run(), 0)
+        self.assertEqual(store.read_json("sync.json", {})["problem"], "")
 
     def test_requests_are_paced(self):
         waits = []
@@ -247,6 +268,14 @@ class WebTest(SiteCase):
         self.assertIn("<strong>2</strong> albums", self.get("/search?type=video&part=1").read().decode())
         nasty = self.get("/search?q=%3Cscript%3Ealert(1)%3C/script%3E&sort=nonsense").read().decode()
         self.assertNotIn("<script>alert", nasty)
+        with mock.patch.object(config, "PAGE_SIZE", 3):
+            pages = [self.get(f"/search?sort=title&page={page}&part=1").read().decode() for page in (1, 2, 3, 99)]
+            self.assertEqual([page.count("album-card ") for page in pages], [3, 3, 2, 2])
+            self.assertEqual(len(set(re.findall(r'href="(/(?:album|video)/[^"]+)"', "".join(pages)))), 8)
+            self.assertIn('href="/search?sort=title&amp;page=2#results" rel="next"', pages[0])
+            self.assertIn('href="/search?sort=title#results" rel="prev"', pages[1])
+            self.assertIn("<strong>8</strong> albums", pages[2])
+            self.assertEqual(self.get("/search?page=%E0").status, 200)
         titles = re.findall(r"<strong>(.*?)</strong>", self.get("/search?sort=title&part=1").read().decode())
         self.assertEqual(titles, sorted(titles))
 

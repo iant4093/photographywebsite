@@ -5,7 +5,10 @@ import re
 import unicodedata
 from datetime import datetime, timedelta
 from html import escape
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
+
+from . import config
 
 HOME_ZONE = ZoneInfo("America/Los_Angeles")
 NAME = "Ian Truong Photography"
@@ -211,12 +214,12 @@ def select(label, options, current, classes=""):
 
 def pager(base, page, pages):
     """Links between numbered pages. The first page has no number in its address."""
+    return page_links(lambda index: base if index == 1 else f"{base.rstrip('/')}/{index}", page, pages)
+
+
+def page_links(address, page, pages):
     if pages < 2:
         return ""
-
-    def address(index):
-        return base if index == 1 else f"{base.rstrip('/')}/{index}"
-
     shown = sorted({1, pages, *range(max(1, page - 2), min(pages, page + 2) + 1)})
     items, last = [], 0
     for index in shown:
@@ -260,6 +263,7 @@ def album_grid(cards, classes="section-albums-grid grid grid-cols-1 sm:grid-cols
 
 SEARCH_TYPES = (("all", "Photos & videos"), ("photo", "Photos"), ("video", "Videos"))
 SEARCH_SORTS = (("newest", "Newest first"), ("oldest", "Oldest first"), ("title", "Title A–Z"))
+SEARCH_DEFAULTS = {"q": "", "type": "all", "category": "all", "year": "all", "sort": "newest"}
 
 
 def _select(name, label, options, current):
@@ -267,17 +271,27 @@ def _select(name, label, options, current):
     return f'<label><span>{label}</span><select name="{name}" class="site-select-control">{items}</select></label>'
 
 
-def search_results(asked, cards):
+def search_address(asked, page=1):
+    query = {name: value for name, value in asked.items() if value != SEARCH_DEFAULTS[name]}
+    return "/search" + (f"?{urlencode({**query, **({'page': page} if page > 1 else {})})}" if query or page > 1 else "")
+
+
+def search_results(asked, cards, page=1):
+    """One page of results. Each cover costs seconds over Tor, so never all of them at once."""
+    pages = max(1, -(-len(cards) // config.PAGE_SIZE))
+    page = min(max(page, 1), pages)
+    shown = cards[(page - 1) * config.PAGE_SIZE:page * config.PAGE_SIZE]
     query = asked["q"]
     matching = f" matching “{e(query)}”" if query else " in the public archive"
     reset = '<a href="/search">Reset search</a>' if any(asked[name] not in ("", "all") for name in ("q", "type", "category", "year")) or asked["sort"] != "newest" else ""
     summary = f'<div class="archive-search-summary"><p role="status"><strong>{number(len(cards))}</strong> album{"" if len(cards) == 1 else "s"}{matching}</p>{reset}</div>'
     empty = ('<div class="archive-search-empty"><span aria-hidden="true">No. 00</span><h2>No albums found</h2><p>Try a broader phrase or reset the filters to browse the full archive.</p>'
              '<a href="/search">Show the full archive</a></div>')
-    return summary + (album_grid(cards, "archive-search-results") if cards else empty)
+    links = page_links(lambda index: f"{search_address(asked, index)}#results", page, pages)
+    return summary + (album_grid(shown, "archive-search-results") + links if cards else empty)
 
 
-def search_page(asked, categories, years, cards):
+def search_page(asked, categories, years, cards, page=1):
     filters = (
         _select("type", "Format", SEARCH_TYPES, asked["type"])
         + _select("category", "Category", (("all", "All categories"), *((name, name) for name in categories)), asked["category"])
@@ -291,5 +305,5 @@ def search_page(asked, categories, years, cards):
         + '<div class="archive-search-query"><label for="archive-search-input">Search the archive</label><span class="archive-search-input-wrap">'
         + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.35-4.35m2.35-5.65a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg>'
         + f'<input id="archive-search-input" type="search" name="q" value="{e(asked["q"])}" maxlength="100" autocomplete="off" placeholder="Try wildlife, Spain, portraits…"><button>Search</button></span></div>'
-        + f'<div class="archive-search-filter-grid">{filters}</div></form><div id="results">{search_results(asked, cards)}</div></section></div>'
+        + f'<div class="archive-search-filter-grid">{filters}</div></form><div id="results">{search_results(asked, cards, page)}</div></section></div>'
     )
