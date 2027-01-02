@@ -1,8 +1,6 @@
-import datetime
 import os
 import unittest
 from decimal import Decimal
-from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
 from botocore.exceptions import ClientError

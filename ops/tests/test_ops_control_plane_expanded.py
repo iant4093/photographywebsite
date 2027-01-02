@@ -1,9 +1,7 @@
 import io
 import json
-import os
 from pathlib import Path
 import runpy
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,9 +14,7 @@ if str(OPS) not in sys.path:
     sys.path.insert(0, str(OPS))
 
 import aws_stack
-import check_album_indexes
 import dns_hardening
-import disable_inspector_lambda_scanning as inspector
 import security_preflight
 import set_lambda_log_retention
 from ops.ci import coverage_gate
@@ -129,39 +125,7 @@ class AwsStackTests(unittest.TestCase):
             aws_stack.discover_public_hosted_zone("example.test", None)
 
 
-class IndexAndRetentionTests(MainMixin, unittest.TestCase):
-    def index(self, name, hash_name, range_name=None, *, status="ACTIVE", backfilling=False):
-        schema = [{"KeyType": "HASH", "AttributeName": hash_name}]
-        if range_name:
-            schema.append({"KeyType": "RANGE", "AttributeName": range_name})
-        return {
-            "IndexName": name,
-            "KeySchema": schema,
-            "IndexStatus": status,
-            "Backfilling": backfilling,
-        }
-
-    def test_key_names_and_every_suggested_phase(self):
-        self.assertEqual(check_album_indexes.key_names({}), (None, None))
-        phase_cases = (
-            ([], "none", 0),
-            ([self.index("VisibilityCreatedAtIndex", "visibility", "createdAt")], "visibility", 0),
-            ([self.index("VisibilityCreatedAtSummaryIndex", "visibility", "createdAt")], "summary", 0),
-            ([self.index("OwnerSubCreatedAtIndex", "ownerSub", "createdAt")], "both", 0),
-            ([self.index("OwnerSubCreatedAtIndex", "wrong", "createdAt")], "none", 1),
-        )
-        for indexes, expected_phase, exit_code in phase_cases:
-            with self.subTest(phase=expected_phase), patch.object(
-                check_album_indexes, "stack_resource", return_value="table"
-            ), patch.object(
-                check_album_indexes,
-                "aws_json",
-                side_effect=[{"Account": "123"}, {"Table": {"TableStatus": "ACTIVE", "GlobalSecondaryIndexes": indexes}}],
-            ):
-                result, output = self.run_main(check_album_indexes, "--stack-name", "stack")
-            self.assertEqual(result, exit_code)
-            self.assertEqual(json.loads(output)["suggestedTemplatePhase"], expected_phase)
-
+class LogRetentionTests(MainMixin, unittest.TestCase):
     def retention_aws(self, arguments, profile, region):
         if arguments[:2] == ["sts", "get-caller-identity"]:
             return {"Account": "123"}
@@ -234,16 +198,8 @@ class IndexAndRetentionTests(MainMixin, unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(sum(call[:2] == ["logs", "put-retention-policy"] for call in calls), 1)
 
-class InvalidationTests(MainMixin, unittest.TestCase):
-    def fake_aws(self, arguments, profile, region):
-        if arguments[:2] == ["sts", "get-caller-identity"]:
-            return {"Account": "123"}
-        if arguments[:2] == ["cloudfront", "get-distribution"]:
-            return {"Distribution": {"DomainName": "media.example"}}
-        if arguments[:2] == ["cloudfront", "create-invalidation"]:
-            return {"Invalidation": {"Id": "INV", "Status": "InProgress"}}
-        raise AssertionError(arguments)
 
+class DnsHardeningTests(MainMixin, unittest.TestCase):
     def distribution(self, *, www=True, redirect=True, deployed=True):
         function_items = (
             [{"EventType": "viewer-request", "FunctionARN": "arn:function/example-test-www-redirect-v1"}]
@@ -379,182 +335,7 @@ class InvalidationTests(MainMixin, unittest.TestCase):
         self.assertIn('"changeId": "change"', output)
 
 
-class InspectorAndPreflightTests(MainMixin, unittest.TestCase):
-    def test_inspector_status_validation(self):
-        with patch.object(
-            inspector,
-            "aws_json",
-            return_value={
-                "accounts": [{"accountId": "123", "resourceState": {"lambda": {"status": "enabled"}}}],
-                "failedAccounts": [],
-            },
-        ):
-            status = inspector.get_account_status("123", None, "region")
-        self.assertEqual(inspector.resource_status(status, "lambda"), "ENABLED")
-        self.assertEqual(inspector.resource_status({}, "lambda"), "UNKNOWN")
-        self.assertEqual(
-            inspector.resource_status({"resourceState": {"lambda": {"status": ""}}}, "lambda"),
-            "UNKNOWN",
-        )
-        for response in (
-            {"failedAccounts": [{}], "accounts": []},
-            {"failedAccounts": [], "accounts": []},
-            {"failedAccounts": [], "accounts": [{"accountId": "other"}]},
-        ):
-            with self.subTest(response=response), patch.object(inspector, "aws_json", return_value=response), self.assertRaises(
-                RuntimeError
-            ):
-                inspector.get_account_status("123", None, "region")
-
-    def test_inspector_every_apply_guard_and_failed_postcondition(self):
-        guards = {
-            "apply": True,
-            "account_id": "123456789012",
-            "region": "us-west-2",
-            "expected_account_id": "123456789012",
-            "expected_region": "us-west-2",
-            "current_lambda_state": "ENABLED",
-            "current_lambda_code_state": "ENABLED",
-            "expected_lambda_state": "ENABLED",
-            "expected_lambda_code_state": "ENABLED",
-            "confirmation": inspector.CONFIRMATION,
-        }
-        inspector.validate_apply_guards(**guards)
-        inspector.validate_apply_guards(**{**guards, "apply": False, "expected_account_id": None})
-        variants = (
-            {"expected_account_id": "wrong"},
-            {"expected_region": "us-east-1"},
-            {"current_lambda_state": "DISABLED"},
-            {"current_lambda_code_state": "DISABLED"},
-            {"confirmation": "wrong"},
-        )
-        for changes in variants:
-            with self.subTest(changes=changes), self.assertRaises(SystemExit):
-                inspector.validate_apply_guards(**{**guards, **changes})
-
-        status_calls = 0
-
-        def rejected(arguments, profile, region):
-            nonlocal status_calls
-            if arguments[:2] == ["sts", "get-caller-identity"]:
-                return {"Account": "123456789012"}
-            if arguments[:2] == ["inspector2", "disable"]:
-                return {}
-            status_calls += 1
-            state = "ENABLED" if status_calls == 1 else "FAILED"
-            return {
-                "accounts": [{
-                    "accountId": "123456789012",
-                    "resourceState": {
-                        "lambda": {"status": state},
-                        "lambdaCode": {"status": state},
-                    },
-                }],
-                "failedAccounts": [],
-            }
-
-        with patch.object(inspector, "aws_json", side_effect=rejected), self.assertRaisesRegex(
-            RuntimeError, "unexpected state"
-        ):
-            self.run_main(
-                inspector,
-                "--region", "us-west-2",
-                "--apply",
-                "--expected-account-id", "123456789012",
-                "--expected-region", "us-west-2",
-                "--expected-lambda-state", "ENABLED",
-                "--expected-lambda-code-state", "ENABLED",
-                "--confirm", inspector.CONFIRMATION,
-            )
-
-    def test_inspector_main_dry_run_invalid_and_apply(self):
-        statuses = [
-            {
-                "accounts": [
-                    {
-                        "accountId": "123456789012",
-                        "resourceState": {
-                            "lambda": {"status": "ENABLED"},
-                            "lambdaCode": {"status": "ENABLED"},
-                        },
-                    }
-                ],
-                "failedAccounts": [],
-            }
-        ]
-
-        def dry(arguments, profile, region):
-            if arguments[:2] == ["sts", "get-caller-identity"]:
-                return {"Account": "123456789012"}
-            return statuses[0]
-
-        with patch.object(inspector, "aws_json", side_effect=dry):
-            result, output = self.run_main(inspector, "--region", "us-west-2")
-        self.assertEqual(result, 0)
-        self.assertTrue(json.loads(output)["readyForGuardedApply"])
-        with patch.object(sys, "argv", [inspector.__file__, "--region", "invalid"]), self.assertRaises(SystemExit):
-            inspector.main()
-        with patch.object(inspector, "aws_json", return_value={"Account": "bad"}), self.assertRaises(RuntimeError):
-            self.run_main(inspector)
-
-        calls = []
-        account_status_calls = 0
-
-        def apply(arguments, profile, region):
-            nonlocal account_status_calls
-            calls.append(arguments)
-            if arguments[:2] == ["sts", "get-caller-identity"]:
-                return {"Account": "123456789012"}
-            if arguments[:2] == ["inspector2", "disable"]:
-                return {}
-            account_status_calls += 1
-            state = "ENABLED" if account_status_calls == 1 else "DISABLED"
-            return {
-                "accounts": [
-                    {
-                        "accountId": "123456789012",
-                        "resourceState": {
-                            "lambda": {"status": state},
-                            "lambdaCode": {"status": state},
-                        },
-                    }
-                ],
-                "failedAccounts": [],
-            }
-
-        with patch.object(inspector, "aws_json", side_effect=apply):
-            result, output = self.run_main(
-                inspector,
-                "--region",
-                "us-west-2",
-                "--apply",
-                "--expected-account-id",
-                "123456789012",
-                "--expected-region",
-                "us-west-2",
-                "--expected-lambda-state",
-                "ENABLED",
-                "--expected-lambda-code-state",
-                "ENABLED",
-                "--confirm",
-                inspector.CONFIRMATION,
-            )
-        self.assertEqual(result, 0)
-        self.assertTrue(any(call[:2] == ["inspector2", "disable"] for call in calls))
-        self.assertIn('"result": "disabled"', output)
-
-        for arguments in (
-            ("--wait-timeout-seconds", "29"),
-            ("--wait-timeout-seconds", "901"),
-            ("--poll-interval-seconds", "0"),
-            ("--poll-interval-seconds", "31"),
-            ("--wait-timeout-seconds", "30", "--poll-interval-seconds", "30"),
-        ):
-            with self.subTest(arguments=arguments), patch.object(
-                sys, "argv", [inspector.__file__, *arguments]
-            ), self.assertRaises(SystemExit):
-                inspector.main()
-
+class SecurityPreflightTests(MainMixin, unittest.TestCase):
     def test_preflight_aws_call_errors_names_and_main(self):
         completed = Mock(returncode=0, stdout='{"ok":true}', stderr="")
         with patch.object(security_preflight.subprocess, "run", return_value=completed) as run:

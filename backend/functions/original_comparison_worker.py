@@ -26,6 +26,8 @@ from validation_helpers import validate_uuid
 logger = logging.getLogger("photography_api.original_comparison")
 Image.MAX_IMAGE_PIXELS = 100_000_000
 MAX_SOURCE_BYTES = 100 * 1024 * 1024
+# Jobs start while the same upload's previews are still being saved.
+ALBUM_WAIT_SECONDS = 30
 MAX_HEADER_BYTES = 1024 * 1024
 WIDTHS = (640, 960, 1440, 1920)
 _index_cache = {"key": None, "index": None}
@@ -151,7 +153,7 @@ def process_job(job, context=None):
     owner = uuid.uuid4().hex
     now = int(time.time())
     try:
-        with album_lease(albums, album_id, context):
+        with album_lease(albums, album_id, context, wait_seconds=ALBUM_WAIT_SECONDS):
             current_album = albums.get_item(Key={"albumId":album_id}, ConsistentRead=True).get("Item", {})
             if current_album.get("status", "active") != "active" or image not in current_album.get("images", []):
                 return "skipped"
@@ -219,7 +221,7 @@ def process_job(job, context=None):
         verify_live_source(drive, source)
         original = drive.download(source["id"], MAX_SOURCE_BYTES, expected_md5=checksum)
         width, height, outputs = generate_previews(original)
-        with album_lease(albums, album_id, context):
+        with album_lease(albums, album_id, context, wait_seconds=ALBUM_WAIT_SECONDS):
             current_album = albums.get_item(Key={"albumId":album_id}, ConsistentRead=True).get("Item", {})
             if current_album.get("status", "active") != "active" or image not in current_album.get("images", []):
                 raise ValueError("Comparison source is no longer active")

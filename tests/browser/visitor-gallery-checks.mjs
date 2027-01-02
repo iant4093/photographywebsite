@@ -197,16 +197,30 @@ async function photoDetailCase(width) {
         const detail = page.locator('.linen-lightbox-photo-frame.is-loaded:not(.is-outgoing) img.linen-lightbox-photo-detail')
         await page.goto(origin + '/album/' + albumId + '?photo=' + photoId)
         await photo.waitFor()
-        // The next photo starts downloading on dwell. Leaving that photo
-        // should stop the transfer and the third should upgrade on its own.
+        // On a computer the next photo starts downloading on dwell; on a phone
+        // it waits for a zoom. Leaving that photo should stop the transfer and
+        // the third should upgrade the same way.
+        const touch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches)
+        const dialog = page.getByRole('dialog')
+        const next = () => touch ? dialog.getByRole('button', { name: 'Next photo' }).tap() : page.keyboard.press('ArrowRight')
+        const look = async number => {
+            if (!touch) return
+            await photo.and(page.locator(`[alt*="${number}"]`)).waitFor()
+            await page.waitForTimeout(1000)
+            assert.equal(traffic.some(entry => entry.path.endsWith(`/original/photo-${number - 1}.jpg`)), false,
+                'A phone must not download the full photo before a zoom')
+            await dialog.getByRole('button', { name: 'Zoom in on photo' }).tap()
+        }
         const detailRequest = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/original/photo-1.jpg'))
-        await page.keyboard.press('ArrowRight')
+        await next()
+        await look(2)
         const request = await detailRequest
         assert.equal(request.resourceType(), 'fetch')
         assert.equal(traffic.some(entry => entry.path.endsWith('/original/photo-0.jpg')), false)
         const aborted = page.waitForEvent('requestfailed', { predicate: failed => failed.url() === request.url() })
-        await page.keyboard.press('ArrowRight')
+        await next()
         await aborted
+        await look(3)
         await detail.and(page.locator('[src^="blob:"]:not([srcset])')).waitFor()
         await page.waitForFunction(() => getComputedStyle(document.querySelector('.linen-lightbox-photo-detail')).opacity === '1')
         const target = await detail.evaluate(async image => {
@@ -1029,6 +1043,14 @@ async function mobileToolbarLayoutCase() {
         assert.ok(before.rail.bottom < expandedHeight, 'The rail fits above the expanded toolbar')
         assert.deepEqual(before.button, { bottomGap: 24, rightGap: 24 }, 'Back to Top starts in the visible bottom-right corner')
         assert.equal(await page.locator('.linen-browser-bottom-edge').count(), 0, 'No fixed strip covers gallery photos')
+        const edge = await rail.evaluate(element => {
+            const handle = element.querySelector('i').getBoundingClientRect()
+            const onRail = (x, y) => element.contains(document.elementFromPoint(x, y))
+            return { coarse: matchMedia('(pointer: coarse)').matches, track: onRail(innerWidth - 20, handle.bottom + 40),
+                handle: onRail(innerWidth - 40, handle.top + handle.height / 2) }
+        })
+        if (edge.coarse) assert.deepEqual(edge, { coarse: true, track: false, handle: true },
+            'A touch near the edge reaches the page; only the handle and the space beside it scroll')
         const loadedImage = await image.elementHandle()
         for (const height of [900, expandedHeight, 900]) {
             await page.setViewportSize({ width, height })

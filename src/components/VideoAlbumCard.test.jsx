@@ -19,6 +19,18 @@ vi.mock('./AlbumCard', () => ({
 import VideoAlbumCard from './VideoAlbumCard'
 
 describe('VideoAlbumCard', () => {
+    it('loads the preview under the address the video page will ask for', async () => {
+        vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ matches: query.includes('(hover: hover)') }))
+        hover.start.mockReset().mockReturnValue({ stop: vi.fn() })
+        const { container } = render(<VideoAlbumCard album={{ albumId: 'video-one', slug: 'city-walk' }} />)
+        fireEvent.mouseEnter(container.firstElementChild)
+        await waitFor(() => expect(hover.start).toHaveBeenCalledOnce())
+        await hover.start.mock.calls[0][0].loadDetail()
+        expect(api.prefetchPublicAlbum).toHaveBeenLastCalledWith('city-walk')
+        hover.start.mockReset()
+        api.prefetchPublicAlbum.mockClear()
+    })
+
     it('hides the play control only while the lightweight preview is playing', async () => {
         vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ matches: query.includes('(hover: hover)') }))
         const stop = vi.fn()

@@ -25,9 +25,17 @@ describe('Privacy notice analytics controls', () => {
         expect(screen.getByRole('heading', { name: 'Shared 3D gallery' })).toBeInTheDocument()
         expect(screen.getByText(/other visitors in the same part of the gallery see the avatar you picked/)).toBeInTheDocument()
         expect(screen.getByText(/cannot be turned back into your address/)).toBeInTheDocument()
-        expect(screen.getByText(/It does not store your IP address/)).toBeInTheDocument()
+        expect(screen.getByText(/does not save your IP address in its own records.*those logs can include your IP address/)).toBeInTheDocument()
         expect(screen.getByText(/A join link you share contains only a room number and a random code/)).toBeInTheDocument()
         expect(screen.getByRole('link', { name: 'Cloudflare Workers' })).toHaveAttribute('href', 'https://www.cloudflare.com/privacypolicy/')
+    })
+
+    it('discloses the onion edition, TV casting, album cookies and the recovery period', () => {
+        render(<MemoryRouter><Privacy /></MemoryRouter>)
+        expect(screen.getByRole('link', { name: 'Oracle Cloud' }).closest('li')).toHaveTextContent('copies of public albums only')
+        expect(screen.getByRole('link', { name: 'Google' }).closest('li')).toHaveTextContent('opening TV mode also loads Google’s Cast software')
+        expect(screen.getByText(/private or shared album also sets short-lived cookies/)).toBeInTheDocument()
+        expect(screen.getByText(/recovery area for up to 30 days/)).toBeInTheDocument()
     })
 
     it('clears the actual saved photo and edits without removing unrelated preferences', async () => {

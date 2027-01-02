@@ -24,8 +24,9 @@ from ops.ci.release_guard import require_stack_invariants  # noqa: E402
 SHA = re.compile(r"[0-9a-f]{40}")
 # Paths that never change the SAM application. multiplayer/ is the separately
 # deployed Cloudflare Worker, released by its own job with its own identity.
-# onion/ runs on its own server, which installs it by itself.
-FRONTEND_ROOTS = {"src", "public", "tests", "multiplayer", "onion"}
+# onion/ runs on its own server, which installs it by itself. scripts/ holds
+# tools run by hand or by the frontend build, and docs/ only README pictures.
+FRONTEND_ROOTS = {"src", "public", "tests", "multiplayer", "onion", "scripts", "docs"}
 FRONTEND_FILES = {"index.html", "print.html", "package.json", "package-lock.json",
                   "vite.config.js", "eslint.config.js", "vitest.config.js"}
 TEST_ROOTS = ("backend/tests/", "ops/tests/")

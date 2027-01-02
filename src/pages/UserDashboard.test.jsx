@@ -33,23 +33,6 @@ vi.mock('../utils/useMediaExpiryRefresh', () => ({
 vi.mock('../components/ProgressiveImage', () => ({ default: ({ alt, src, srcSet, onError }) => <img alt={alt} src={src} srcSet={srcSet} onError={onError} /> }))
 vi.mock('../components/ScrollRow', () => ({ default: ({ children, scrollKey }) => <div data-testid={scrollKey}>{children}</div> }))
 vi.mock('../components/SkeletonGrid', () => ({ default: () => <div role="status">Loading private albums</div> }))
-vi.mock('framer-motion', () => {
-  const components = new Map()
-  return {
-    AnimatePresence: ({ children }) => children,
-    motion: new Proxy({}, { get: (_target, tag) => {
-      if (!components.has(tag)) components.set(tag, ({ children, ...props }) => {
-        const Tag = tag
-        const {
-          onViewportEnter, variants: _variants, initial: _initial, animate: _animate, exit: _exit,
-          transition: _transition, whileInView: _whileInView, viewport: _viewport, ...domProps
-        } = props
-        return <Tag onMouseEnter={onViewportEnter} {...domProps}>{children}</Tag>
-      })
-      return components.get(tag)
-    } }),
-  }
-})
 
 import UserDashboard from './UserDashboard'
 
@@ -338,6 +321,22 @@ describe('UserDashboard', () => {
     fireEvent.click(screen.getByRole('img', { name: 'Photo 1 from Portraits' }))
     fireEvent.click(screen.getByTitle('Download Photo'))
     await waitFor(() => expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('photo could not be downloaded')))
+  })
+
+  it('leaves one album’s ZIP error behind when another is opened', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.fetchAlbumsFiltered.mockResolvedValue([albums[0], { ...albums[0], albumId: 'second', title: 'Second album' }])
+    mounted()
+    fireEvent.click((await screen.findByText('Portraits')).closest('.cursor-pointer'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Download All' })).toBeEnabled())
+    zip.pollZipJob.mockRejectedValueOnce(new Error('ZIP failed'))
+    fireEvent.click(screen.getByRole('button', { name: 'Download All' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('ZIP failed')
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to/ }))
+    fireEvent.click((await screen.findByText('Second album')).closest('.cursor-pointer'))
+    expect(await screen.findByRole('img', { name: 'Photo 1 from Second album' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('renders initial, empty, and selected-image failure states', async () => {

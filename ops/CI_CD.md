@@ -18,7 +18,9 @@ The museum's multiplayer room runs on Cloudflare Workers; see
 | `scheduled-security.yml` | Mondays 09:23 UTC and `workflow_dispatch` | `quality`, `release-idle`, then `history-and-public-posture` and `production-drift`. |
 
 `release-production.yml` and `manual-release.yml` share the concurrency group
-`iantruongphotography-production` and never cancel a run in progress.
+`iantruongphotography-production` and never cancel a run in progress. A re-run
+of `release-production.yml` stops once a later release has run
+(`rerun_guard.sh`); re-run the newest one instead.
 
 The reusable `_quality.yml` gate runs seven job groups. A final `quality-gate` job fails
 unless all of them succeeded:
@@ -188,9 +190,11 @@ files get `public,max-age=300,must-revalidate`, and the HTML entrypoints get
 CloudFront does not follow that metadata everywhere. The default behavior (the
 SPA shell and other unhashed root files) has a one-day minimum TTL, and the
 `/album/*` and `/video/*` social documents, which embed the shell's hashed asset
-names, are cached for up to an hour. Any changed file therefore triggers one
-invalidation of `/*`. That path also clears the public API and private-media
-edge caches on the same distribution.
+names, are cached for up to an hour. Any changed file therefore invalidates the
+shell, those documents and the public API, plus the folder of every changed file
+whose name stays the same between releases (`/apps/*`, `/images/*`,
+`/assets/museum/*`, and so on). Photos under `/media` on the same distribution
+keep their cached copies. A file in an unknown folder clears `/*` instead.
 
 The published manifest (`_deployment/frontend-manifest.json`) advances only
 after the invalidation waiter succeeds, so an interrupted deployment repeats
@@ -210,7 +214,8 @@ releases that predate it). A `multiplayer`-only redeploy refuses to lower the
 live room's protocol version; use `all` to roll the Worker and frontend back
 together. The guard, deploy, and
 smoke scripts come from the current control SHA; the selected SHA is never run
-as CI code.
+as CI code. Only its environment policy and function count are read from it, to
+check its own built template.
 
 ### The weekly run
 
@@ -529,6 +534,12 @@ then execute it with `aws cloudformation execute-change-set`. If the provider
 does not exist yet, use `GitHubOidcProviderMode=create` and omit the existing
 ARN. The live stack uses `use-existing`.
 
+The stack remembers `ian-photography-cloudformation-execution` as its role, and
+that role may not change the GitHub roles. A change set that modifies one of
+them fails and leaves the stack in `UPDATE_ROLLBACK_FAILED`. Nothing has
+changed then; `aws cloudformation continue-update-rollback` with
+`--resources-to-skip` and that role's logical ID settles it.
+
 These resources use `DeletionPolicy: RetainExceptOnCreate` with
 `UpdateReplacePolicy: Retain`: the provider, the KMS key and alias, the
 versioned artifact bucket and its policy, the six GitHub roles (plan, execute,
@@ -692,7 +703,8 @@ whole attempt is kept. Cleanup considers both current and noncurrent versions,
 and inventories only the `releases/` prefix.
 
 Cleanup runs only when the application stack is stable and
-termination-protected, the bootstrap stack is `UPDATE_COMPLETE` and
+termination-protected, the bootstrap stack is `UPDATE_COMPLETE` or
+`UPDATE_ROLLBACK_COMPLETE` and
 termination-protected, bucket versioning is enabled, the GitHub release runs
 check out, and the application stack has no available or executing change set.
 It rechecks the application stack before each deletion batch of 100, deletes by

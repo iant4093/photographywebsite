@@ -35,8 +35,9 @@ DRIVE_API_BASE = "https://www.googleapis.com/drive/v3"
 FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
 MAX_CACHE_PAYLOAD_BYTES = 100_000
 MAX_PROVIDER_RESPONSE_BYTES = 2_000_000
-MAX_PROVIDER_PAGES = 500
-MAX_BACKUP_ITEMS = 100_000
+# The same bounds as original_drive.py, which reads the same Drive.
+MAX_PROVIDER_PAGES = 1000
+MAX_BACKUP_ITEMS = 250_000
 MAX_PROVIDER_ATTEMPTS = 3
 MAX_BYTE_VALUE = 9_223_372_036_854_775_807
 DRIVE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,256}$")

@@ -13,7 +13,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
 import re
-import subprocess
 from typing import Any
 from urllib.parse import unquote, urlparse
 import uuid

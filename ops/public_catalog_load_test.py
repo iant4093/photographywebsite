@@ -63,6 +63,7 @@ IMAGE_OPTIONAL_FIELDS = {
     "exif",
     "thumbnailTime",
     "hlsUrl",
+    "scrubFrames",
 }
 EXIF_FIELDS = {"model", "lens", "focalLength", "focalRatio", "shutterSpeed", "iso"}
 FORBIDDEN_PUBLIC_FIELDS = {

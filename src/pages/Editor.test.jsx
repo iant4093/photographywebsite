@@ -225,6 +225,15 @@ describe('Photo Editor page', () => {
 
         fireEvent.click(container.querySelector('.editor-canvas-transform'))
         await waitFor(() => expect(screen.getByRole('button', { name: '100%' })).toHaveClass('is-active'))
+        // Chrome sends the click to the stage, which captured the pointer.
+        const stage = container.querySelector('.editor-stage')
+        fireEvent.click(stage)
+        expect(screen.getByRole('button', { name: '100%' })).toHaveClass('is-active')
+        fireEvent.pointerDown(container.querySelector('.editor-canvas-transform'))
+        fireEvent.pointerUp(stage)
+        fireEvent.click(stage)
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Fit' })).toHaveClass('is-active'))
+        fireEvent.click(container.querySelector('.editor-canvas-transform'))
 
         fireEvent.change(screen.getByRole('spinbutton', { name: 'Exposure value' }), { target: { value: '1.2' } })
         expect(screen.getByRole('spinbutton', { name: 'Exposure value' })).toHaveValue(1.2)
@@ -286,6 +295,29 @@ describe('Photo Editor page', () => {
         expect(await screen.findByText('Choose a supported photo or camera RAW file.')).toBeInTheDocument()
     })
 
+    it('fits a pasted aspect ratio to the open photo and keeps a free crop', async () => {
+        const user = userEvent.setup()
+        const readClipboard = vi.spyOn(navigator.clipboard, 'readText')
+        const { container } = render(<Editor />)
+        await user.upload(container.querySelector('input[type="file"]'), new File(['jpeg'], 'wide.jpg', { type: 'image/jpeg' }))
+        await screen.findByText('wide')
+        await user.click(screen.getByText('Crop & geometry'))
+        const size = () => ['x', 'width', 'height'].map((side) => screen.getByRole('spinbutton', { name: `Crop ${side} value` }).value)
+        const paste = async (geometry) => {
+            readClipboard.mockResolvedValueOnce(JSON.stringify({ schema: 'ian-truong-photo-editor/settings-v1', adjustments: {}, geometry }))
+            await user.click(screen.getByRole('button', { name: 'Paste settings' }))
+        }
+        await user.click(screen.getByText('Settings'))
+
+        // A square copied from an upright 2:3 photo, pasted on this 2 x 1 one.
+        await paste({ aspect: '1:1', crop: { x: 0, y: 0.17, width: 1, height: 0.67 } })
+        await waitFor(() => expect(size()).toEqual(['25', '50', '100']))
+        expect(screen.getByRole('combobox', { name: 'Aspect ratio' })).toHaveTextContent('1 : 1')
+
+        await paste({ aspect: 'free', crop: { x: 0.1, y: 0.2, width: 0.6, height: 0.7 } })
+        await waitFor(() => expect(size()).toEqual(['10', '60', '70']))
+    })
+
     it('exposes every adjustment group without requiring a photo', async () => {
         const user = userEvent.setup()
         render(<Editor />)
@@ -322,6 +354,26 @@ describe('Photo Editor page', () => {
         }
         await waitFor(() => expect(mocks.drawGeometryAtSize).toHaveBeenCalled())
         expect(screen.queryByText(/could not|failed/i)).not.toBeInTheDocument()
+    })
+
+    it('makes an undo step when a slider moves, not when it is only touched', async () => {
+        const { container } = render(<Editor />)
+        await userEvent.upload(container.querySelector('input[type="file"]'), new File(['jpeg'], 'undo.jpg', { type: 'image/jpeg' }))
+        await screen.findByText('undo')
+        const contrast = screen.getByRole('slider', { name: 'Contrast' })
+        const undo = screen.getByRole('button', { name: 'Undo' })
+        fireEvent.pointerDown(contrast, { pointerId: 12 })
+        fireEvent.pointerUp(contrast, { pointerId: 12 })
+        expect(undo).toBeDisabled()
+
+        fireEvent.pointerDown(contrast, { pointerId: 13 })
+        fireEvent.change(contrast, { target: { value: '20' } })
+        fireEvent.change(contrast, { target: { value: '30' } })
+        fireEvent.pointerUp(contrast, { pointerId: 13 })
+        expect(contrast).toHaveValue('30')
+        fireEvent.click(undo)
+        expect(contrast).toHaveValue('0')
+        expect(undo).toBeDisabled()
     })
 
     it('uses a smaller live preview while dragging and settles at full working quality', async () => {

@@ -207,19 +207,18 @@ have a completed recovery point in the metadata vault within
 
 ## Edge health
 
-Compare frontend and media 5xx rates and request volume by release. The
-`us-east-1` WAF stack owns both alarms. Each fires on more than 5% 5xx in three
-of three five-minute periods. A `us-east-1` EventBridge rule forwards the state
+Compare the website's 5xx rate and traffic by release. The `us-east-1` WAF stack
+owns both alarms: more than 5% 5xx in three of three five-minute periods, and
+more than 5 GB sent in 15 minutes. A `us-east-1` EventBridge rule forwards the state
 change to the home-Region default event bus, and the notification stack's rule
-sends it to the signal queue. CloudFront additional metrics (monitoring
-subscriptions) are off for both distributions. The observability stack is a
+sends it to the signal queue. Paid CloudFront metrics are off. The observability stack is a
 CloudWatch dashboard only; it collects no browser telemetry and runs no
 synthetic probe. For release checks, use `ops/ci/public_smoke.sh`.
 
-The web ACL has five rules: per-IP rate limits for Explore (600), the API
-(3000) and media (4000), each per 5 minutes, plus the AWS managed Known Bad
-Inputs and Amazon IP Reputation rule groups. The frontend and media
-distributions share it. There are no global rate-limit rules.
+The web ACL has four rules: the per-IP limits in
+[`API_FRONT_DOOR.md`](API_FRONT_DOOR.md#rate-limits), plus the AWS managed Known
+Bad Inputs and Amazon IP Reputation rule groups. There are no global rate-limit
+rules.
 
 There are no alarms on WAF blocks. After a reported false positive, look at
 the WAF log (the `authorization`, `cookie` and `x-origin-verify` headers are

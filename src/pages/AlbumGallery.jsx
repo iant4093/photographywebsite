@@ -11,6 +11,7 @@ import AlbumQrCode from '../components/AlbumQrCode'
 import AlbumHeader from '../components/AlbumHeader'
 import AlbumShareButton from '../components/AlbumShareButton'
 import AlbumStats from '../components/AlbumStats'
+import AlbumTitle from '../components/AlbumTitle'
 import ExploreMoreAlbums from '../components/ExploreMoreAlbums'
 import { useLocation } from 'react-router'
 import {
@@ -27,6 +28,7 @@ import { trackAlbumView, trackPhotoDownload, trackZipRequest } from '../utils/an
 import { shareUrlForAlbumPhoto } from '../utils/share'
 import useAlbumRouteId from '../hooks/useAlbumRouteId'
 import { albumHandle } from '../utils/albumRoutes'
+import { firstRowPhotoCount } from '../utils/photoGrid'
 
 
 
@@ -78,8 +80,7 @@ export function AlbumGalleryContent({ albumId, embedded = false, onBack, initial
     const albumRequestScopeRef = useRef(null)
     const { getIdToken } = useAuth()
     // Start the first grid row immediately at the current column breakpoint.
-    const eagerImageCount = window.matchMedia?.('(min-width: 1024px)').matches ? 3
-        : window.matchMedia?.('(min-width: 640px)').matches ? 2 : 1
+    const eagerImageCount = firstRowPhotoCount()
     // Each photo section owns its lightbox navigation.
     const { sections, activeImages, lightboxIndex, openPhoto, resetLightbox, goNext, goPrev, motionOrigin } = usePhotoSections(images)
 
@@ -337,6 +338,7 @@ export function AlbumGalleryContent({ albumId, embedded = false, onBack, initial
                             )}
                         </div>
 
+                        {!embedded && <AlbumTitle album={album} />}
                         {!embedded && <ExploreMoreAlbums album={album} mediaType="photo" />}
 
                         {/* Lightbox Overlay */}

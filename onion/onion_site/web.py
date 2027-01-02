@@ -10,7 +10,7 @@ import time
 import os
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from . import config, render
 from .zipstream import ZipStream
@@ -109,13 +109,13 @@ class Handler(BaseHTTPRequestHandler):
         given = {name: found[0].strip()[:100] for name, found in values.items()}
         asked = {"q": given.get("q", ""), **{name: given[name] if given.get(name) in choices else choices[0] for name, choices in allowed.items()}}
         cards = find(albums, asked)
+        page = int(given["page"]) if re.fullmatch(r"[0-9]{1,4}", given.get("page", "")) else 1
         if given.get("part"):
-            self.answer(200, render.search_results(asked, cards))
+            self.answer(200, render.search_results(asked, cards, page))
             return
-        query = urlencode({name: value for name, value in asked.items() if value and value != (allowed.get(name) or [""])[0]})
         self.answer(200, render.Frame.load(library["frame"]).page(
-            f"Search: {asked['q']}" if asked["q"] else "Search", render.search_page(asked, categories, years, cards),
-            path=f"/search?{query}" if query else "/search", styles=("search",)))
+            f"Search: {asked['q']}" if asked["q"] else "Search", render.search_page(asked, categories, years, cards, page),
+            path=render.search_address(asked, page), styles=("search",)))
 
     def album(self, listing):
         if (config.DATA / "downloads-off").exists() or not self.server.zip_slots.acquire(blocking=False):

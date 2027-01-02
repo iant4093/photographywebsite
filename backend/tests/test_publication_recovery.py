@@ -17,7 +17,7 @@ from moto import mock_aws
 import add_images, album_media_store, album_work_worker, cache_invalidation_worker, delete_images, delete_album
 import deletion_helpers, media_access, media_mutation, owner_helpers, tag_media_object, update_album, update_image
 import cleanup_work
-import upload_followup, user_email_update, visibility_change, zip_archive_refresh
+import trash_bin, upload_followup, user_email_update, visibility_change, zip_archive_refresh
 
 ALBUM = "11111111-1111-4111-8111-111111111111"
 SUB = "22222222-2222-4222-8222-222222222222"
@@ -61,7 +61,6 @@ class PublicationRecoveryTests(unittest.TestCase):
         self.stack.enter_context(patch.dict(os.environ, {"CACHE_INVALIDATION_QUEUE_URL": "queue", "ALBUM_WORK_QUEUE_URL": "queue"}))
         self.stack.enter_context(patch.object(visibility_change, "advance_media_revocation", return_value=True))
         self.stack.enter_context(patch.object(visibility_change, "prepare_media_revocation", return_value={"id": "synthetic"}))
-        self.stack.enter_context(patch.object(update_image, "invalidate_album_media", return_value=True))
         for module in (add_images, update_image, update_album, upload_followup):
             for name in ("request_public_api_invalidation", "request_random_photo_pool_refresh", "request_hover_preview_refresh", "_sync_drive_folder"):
                 if hasattr(module, name): self.stack.enter_context(patch.object(module, name, return_value=True))
@@ -100,6 +99,34 @@ class PublicationRecoveryTests(unittest.TestCase):
         with self.assertRaises(media_mutation.MediaAlbumMissing):
             with media_mutation.album_lease(self.table, ALBUM): pass
         self.assertIsNone(self.album())
+
+    def test_a_background_job_waits_out_a_short_hold_but_not_a_missing_or_closing_album(self):
+        def hold(until, **values):
+            self.table.put_item(Item={**self.album(), **values, "mediaLeaseOwner": "other", "mediaLeaseUntil": until})
+
+        def released(_seconds):
+            hold(0)
+
+        hold(9999999999)
+        with patch.object(media_mutation.time, "sleep", side_effect=released) as sleep:
+            with media_mutation.album_lease(self.table, ALBUM, CONTEXT, wait_seconds=30):
+                self.assertNotEqual(self.album()["mediaLeaseOwner"], "other")
+        self.assertGreaterEqual(sleep.call_count, 1)
+
+        # Without a wait, with too little time left, or for a closing album, answer at once.
+        hold(9999999999)
+        short = SimpleNamespace(get_remaining_time_in_millis=lambda: 20_000)
+        with patch.object(media_mutation.time, "sleep") as sleep:
+            for context, options in ((CONTEXT, {}), (short, {"wait_seconds": 30})):
+                with self.assertRaises(media_mutation.MediaMutationBusy):
+                    media_mutation.album_lease(self.table, ALBUM, context, **options).__enter__()
+            hold(9999999999, status="deleting")
+            with self.assertRaises(media_mutation.MediaMutationBusy):
+                media_mutation.album_lease(self.table, ALBUM, CONTEXT, wait_seconds=30).__enter__()
+            self.table.delete_item(Key={"albumId": ALBUM})
+            with self.assertRaises(media_mutation.MediaAlbumMissing):
+                media_mutation.album_lease(self.table, ALBUM, CONTEXT, wait_seconds=30).__enter__()
+        sleep.assert_not_called()
 
     def test_failed_release_does_not_release_a_different_owner_and_expired_lease_can_recover(self):
         with media_mutation.album_lease(self.table, ALBUM, CONTEXT):
@@ -252,6 +279,25 @@ class PublicationRecoveryTests(unittest.TestCase):
         with self.assertRaises(ClientError): self.s3.head_object(Bucket="images-test", Key=THUMB)
         self.assertEqual(self.tag(NEW), "public")
 
+    def test_a_new_poster_for_a_video_albums_cover_becomes_the_cover(self):
+        self.put({**RECORD, "type": "video", "coverImageUrl": THUMB})
+        for key in (RAW, THUMB, NEW): self.object(key, "public")
+        response = update_image.handler(self.event({"rawKey": RAW, "thumbKey": NEW, "blurhash": "new-hash"}), CONTEXT)
+        self.assertEqual(response["statusCode"], 200, response)
+        album = self.album()
+        self.assertEqual([album["coverImageUrl"], album["coverThumbKey"], album["coverBlurhash"]], [NEW, NEW, "new-hash"])
+        self.assertNotIn("pendingThumbnailCleanup", album)
+        with self.assertRaises(ClientError): self.s3.head_object(Bucket="images-test", Key=THUMB)
+
+    def test_another_videos_new_poster_leaves_the_cover_alone(self):
+        other = f"albums/{ALBUM}/original/second.mp4"; other_thumb = f"albums/{ALBUM}/thumbnail/second.jpg"
+        self.put({**RECORD, "type": "video", "coverImageUrl": THUMB,
+                  "images": [*RECORD["images"], {"rawKey": other, "thumbKey": other_thumb}]})
+        for key in (RAW, THUMB, NEW, other, other_thumb): self.object(key, "public")
+        response = update_image.handler(self.event({"rawKey": other, "thumbKey": NEW}), CONTEXT)
+        self.assertEqual(response["statusCode"], 200, response)
+        self.assertEqual([self.album()["coverImageUrl"], self.album()["coverThumbKey"]], [THUMB, THUMB])
+
     def test_cleanup_never_deletes_a_thumbnail_adopted_by_another_reference(self):
         pending = {"id": "cleanup", "keys": [THUMB], "wasPublic": True}
         self.put({**RECORD, "pendingThumbnailCleanup": pending})
@@ -284,6 +330,16 @@ class PublicationRecoveryTests(unittest.TestCase):
             self.assertEqual(user_email_update.update(self.table, cognito, "pool", "old@example.test", "new@example.test", {"userId": SUB}, {}, CONTEXT), 1)
         self.assertEqual(self.album()["ownerEmail"], "new@example.test")
         cognito.admin_update_user_attributes.assert_called_once()
+
+    def test_email_change_reaches_an_album_waiting_in_recently_deleted(self):
+        owned = {**RECORD, "visibility": "private", "ownerEmail": "old@example.test", "ownerSub": SUB}
+        self.put(trash_bin.trashed(owned))
+        cognito = Mock(); cognito.exceptions = boto3.client("cognito-idp", region_name="us-west-2").exceptions
+        with patch.object(user_email_update, "cognito_identity", return_value=("stable", SUB, {"email": "old@example.test"})), patch.object(user_email_update, "assert_admin_target_mutable"):
+            user_email_update.update(self.table, cognito, "pool", "old@example.test", "new@example.test", {"userId": SUB}, {}, CONTEXT)
+        self.assertEqual(self.album()["ownerEmail"], "")
+        restored = trash_bin.restored(self.album(), lambda: "code")
+        self.assertEqual([restored["ownerEmail"], restored["ownerSub"], restored["visibility"]], ["new@example.test", SUB, "private"])
 
     def test_deletion_claim_cannot_overlap_any_publisher(self):
         with patch.object(delete_album, "load_preview_metadata", return_value={}), patch.object(delete_album, "preflight_deletion"), patch.object(delete_album, "delete_prefix_all_versions") as destroy:

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { Link, MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const hlsInstances = []
@@ -29,6 +29,7 @@ import AlbumCard from './AlbumCard'
 import BackToTop from './BackToTop'
 import DocumentMetadata from './DocumentMetadata'
 import Navbar from './Navbar'
+import { resizableScreen } from '../test/resizableScreen'
 import ProgressiveImage from './ProgressiveImage'
 import ScrollRow from './ScrollRow'
 import VideoPlayer from './VideoPlayer'
@@ -90,6 +91,18 @@ describe('navigation and metadata', () => {
     expect(screen.getByRole('button', { name: 'Open menu' })).toHaveFocus()
     unmount()
     expect(document.body.style.overflow).toBe('')
+  })
+
+  it('closes the menu when the page becomes wide enough for the desktop links', () => {
+    const screenWidth = resizableScreen('(min-width: 1080px)')
+    routed(<Navbar />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+    expect(document.body.style.overflow).toBe('hidden')
+    act(() => screenWidth.setWide(true))
+    expect(document.body.style.overflow).toBe('')
+    expect(document.getElementById('site-menu')).toHaveAttribute('inert')
+    act(() => screenWidth.setWide(false))
+    expect(document.getElementById('site-menu')).toHaveAttribute('inert')
   })
 
   it('restores existing page styles and scroll position after closing or unmounting the menu', () => {
@@ -278,6 +291,33 @@ describe('navigation and metadata', () => {
     expect(document.querySelectorAll('link[rel="canonical"]')).toHaveLength(1)
     expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute('href', 'https://iantruongphotography.com/videos')
   })
+
+  it.each([
+    ['/', 'Ian Truong Photography'],
+    ['/videos', 'Videos | Ian Truong Photography'],
+    ['/explore/lenses', 'Lens Explorer | Ian Truong Photography'],
+    ['/explore/immersive-gallery', 'Ian Truong Photography'],
+    ['/sections/photo/Night%20Sky', 'Night Sky Photos | Ian Truong Photography'],
+    ['/sections/video/Films', 'Films Videos | Ian Truong Photography'],
+    ['/sections/photo/%E0%A4%A', 'Ian Truong Photography'],
+    ['/sharedalbum/private-code', 'Shared Album | Ian Truong Photography'],
+    ['/admin/users', 'Admin | Ian Truong Photography'],
+    ['/constructor', 'Ian Truong Photography'],
+  ])('names the tab for %s', (path, title) => {
+    document.title = 'Before'
+    routed(<DocumentMetadata />, undefined, path)
+    expect(document.title).toBe(title)
+  })
+
+  it('keeps the name the server gave an album page until the visitor moves on', () => {
+    document.title = 'Prague — Ian Truong Photography'
+    routed(<><DocumentMetadata /><Link to="/album/other">Other</Link><Link to="/contact">Contact page</Link></>, undefined, '/album/prague')
+    expect(document.title).toBe('Prague — Ian Truong Photography')
+    fireEvent.click(screen.getByRole('link', { name: 'Contact page' }))
+    expect(document.title).toBe('Contact | Ian Truong Photography')
+    fireEvent.click(screen.getByRole('link', { name: 'Other' }))
+    expect(document.title).toBe('Ian Truong Photography')
+  })
 })
 
 describe('scroll controls and progressive loading', () => {
@@ -437,6 +477,77 @@ describe('VideoPlayer', () => {
     expect(video.getAttribute('src')).toBeNull()
   })
 
+  it('keeps playing when renewed links change only the error callback', async () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    const info = { url: 'https://x.test/raw.mp4', hlsUrl: 'https://x.test/hls.m3u8' }
+    const stream = render(<VideoPlayer videoInfo={info} onMediaError={first} />)
+    await waitFor(() => expect(hlsInstances).toHaveLength(1))
+    stream.rerender(<VideoPlayer videoInfo={{ ...info }} onMediaError={second} />)
+    expect(hlsInstances).toHaveLength(1)
+    expect(hlsInstances[0].destroy).not.toHaveBeenCalled()
+    stream.unmount()
+
+    const raw = render(<VideoPlayer videoInfo={{ url: info.url }} onMediaError={first} />)
+    raw.rerender(<VideoPlayer videoInfo={{ url: info.url }} onMediaError={second} />)
+    fireEvent.error(raw.container.querySelector('video'))
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledOnce()
+  })
+
+  it('starts a refused protected video again once its access is renewed, and a broken one never', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably')
+    const onMediaError = vi.fn()
+    const now = vi.spyOn(Date, 'now')
+    const info = (expiresAt) => ({ url: 'https://x.test/raw.mp4', hlsUrl: 'https://x.test/hls.m3u8', mediaExpiresAt: expiresAt })
+    const start = 1_800_000_000
+    now.mockReturnValue((start + 700) * 1000)
+    const { container, rerender } = render(<VideoPlayer videoInfo={info(start + 600)} onMediaError={onMediaError} />)
+    const video = container.querySelector('video')
+    const fail = async () => {
+      fireEvent.error(video)
+      await waitFor(() => expect(video.src).toBe('https://x.test/raw.mp4'))
+      fireEvent.error(video)
+    }
+    await fail()
+    expect(onMediaError).toHaveBeenCalledOnce()
+    rerender(<VideoPlayer videoInfo={info(start + 1300)} onMediaError={onMediaError} />)
+    expect(video.src).toBe('https://x.test/hls.m3u8')
+
+    await fail()
+    rerender(<VideoPlayer videoInfo={info(start + 1900)} onMediaError={onMediaError} />)
+    expect(video.src).toBe('https://x.test/raw.mp4')
+    // Access that is renewed just before the refusal arrives counts too.
+    now.mockReturnValue((start + 2000) * 1000)
+    fireEvent.error(video)
+    await waitFor(() => expect(video.src).toBe('https://x.test/hls.m3u8'))
+    now.mockRestore()
+  })
+
+  it.each([[2, true], [25, true], [60, false]])('counts a refusal %i seconds before this clock reaches the access end: %s', async (early, restarts) => {
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably')
+    const end = 1_800_000_000
+    const now = vi.spyOn(Date, 'now').mockReturnValue((end - early) * 1000)
+    const info = (expiresAt) => ({ url: 'https://x.test/raw.mp4', hlsUrl: 'https://x.test/hls.m3u8', mediaExpiresAt: expiresAt })
+    const { container, rerender } = render(<VideoPlayer videoInfo={info(end)} />)
+    const video = container.querySelector('video')
+    const fail = async () => {
+      fireEvent.error(video)
+      await waitFor(() => expect(video.src).toBe('https://x.test/raw.mp4'))
+      fireEvent.error(video)
+    }
+    await fail()
+    rerender(<VideoPlayer videoInfo={info(end + 600)} />)
+    expect(video.src).toBe(restarts ? 'https://x.test/hls.m3u8' : 'https://x.test/raw.mp4')
+    if (restarts) {
+      // A video that is really broken is not tried again and again.
+      await fail()
+      rerender(<VideoPlayer videoInfo={info(end + 1200)} />)
+      expect(video.src).toBe('https://x.test/raw.mp4')
+    }
+    now.mockRestore()
+  })
+
   it('uses native HLS and falls back to raw after an HLS error', async () => {
     vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably')
     const { container } = render(<VideoPlayer videoInfo={{ url: 'https://x.test/raw.mp4', hlsUrl: 'https://x.test/hls.m3u8' }} />)
@@ -562,6 +673,61 @@ describe('VideoPlayer', () => {
 
     selectChoice(control, 'auto')
     expect(video.src).toBe('https://x.test/v2/movie.m3u8')
+    fireEvent.loadedMetadata(video)
+
+    // After the end, a new quality waits at the start and keeps the speed.
+    Object.defineProperty(video, 'ended', { configurable: true, value: true })
+    Object.defineProperty(video, 'paused', { configurable: true, value: true })
+    video.playbackRate = 1.5
+    HTMLMediaElement.prototype.play.mockClear()
+    selectChoice(control, 'https://x.test/v2/movie_1080p.m3u8')
+    video.playbackRate = 1
+    fireEvent.loadedMetadata(video)
+    expect(video.currentTime).toBe(0)
+    expect(video.playbackRate).toBe(1.5)
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled()
+  })
+
+  it('returns to the moment of the first pick when a second comes before the stream loads', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably')
+    const master = [
+      '#EXTM3U',
+      '#EXT-X-STREAM-INF:BANDWIDTH=6500000,RESOLUTION=1920x1080',
+      'movie_1080p.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=3500000,RESOLUTION=1280x720',
+      'movie_720p.m3u8',
+    ].join('\n')
+    fetch.mockResolvedValue({ ok: true, text: async () => master })
+    const first = { url: 'https://x.test/raw.mp4', hlsUrl: 'https://x.test/v2/movie.m3u8' }
+    const { container, rerender } = render(<VideoPlayer videoInfo={first} />)
+    const video = container.querySelector('video')
+    fireEvent.loadedMetadata(video)
+    const control = await screen.findByRole('combobox', { name: 'Video quality' })
+    Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 12 })
+    const load = () => {
+      video.currentTime = 0
+      video.playbackRate = 1
+      fireEvent.loadedMetadata(video)
+    }
+
+    video.playbackRate = 1.5
+    selectChoice(control, 'https://x.test/v2/movie_720p.m3u8')
+    video.currentTime = 0
+    selectChoice(control, 'https://x.test/v2/movie_1080p.m3u8')
+    expect(video.src).toBe('https://x.test/v2/movie_1080p.m3u8')
+    load()
+    expect(video.currentTime).toBe(12)
+    expect(video.playbackRate).toBe(1.5)
+
+    // A later pick keeps its own moment, and the next video starts at 0.
+    video.currentTime = 20
+    selectChoice(control, 'auto')
+    load()
+    expect(video.currentTime).toBe(20)
+    rerender(<VideoPlayer videoInfo={{ url: 'https://x.test/next.mp4', hlsUrl: 'https://x.test/v2/next.m3u8' }} />)
+    load()
+    expect(video.currentTime).toBe(0)
+    expect(video.playbackRate).toBe(1)
   })
 
   it('does nothing without any playable URL', () => {

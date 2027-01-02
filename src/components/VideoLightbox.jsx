@@ -21,7 +21,7 @@ export default function VideoLightbox({ images, index, title, motionOrigin, onCl
             <button type="button" onClick={onClose} title="Close Player" aria-label="Close video player"
                 className="linen-lightbox-close fixed z-[1001] w-12 h-12 text-white/80 hover:text-white transition-colors cursor-pointer flex items-center justify-center"
                 style={{ top: 'max(1rem, calc(env(safe-area-inset-top) + 0.5rem))', right: 'max(1rem, calc(env(safe-area-inset-right) + 0.5rem))' }}
-                data-camera-cursor="close" data-lightbox-initial-focus>
+                data-camera-cursor="close">
                 <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>

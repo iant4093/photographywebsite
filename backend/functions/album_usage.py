@@ -26,8 +26,9 @@ WINDOW_DAYS = 30
 # CloudFront delivers standard logs within hours, rarely up to a day.
 LOG_LAG_DAYS = 2
 TOP_ALBUMS = 25
-ALBUM_PATH = re.compile(r"^/(?:albums|public-previews)/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/")
-ALBUM_KEY = re.compile(r"^albums/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/")
+ALBUM_PATH = re.compile(r"^/(?:albums|public-previews)/([^/]+)/")
+ALBUM_KEY = re.compile(r"^albums/([^/]+)/")
+LEGACY_PREFIX = re.compile(r"^albums/([a-z0-9][a-z0-9._-]*)/$")
 OTHER = "other"
 ALBUM_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
@@ -53,20 +54,25 @@ def _cache():
     return _resource().Table(os.environ["COST_REPORT_CACHE_TABLE"])
 
 
-def album_storage():
+def _album_for(match, folders):
+    """The album a folder belongs to; the oldest albums use a name, not an ID."""
+    folder = match.group(1) if match else ""
+    return folder if ALBUM_ID.match(folder) else folders.get(folder, OTHER)
+
+
+def album_storage(folders):
     """Bytes and object counts per album, from the current object listing."""
     sizes, counts = {}, {}
     paginator = _client().get_paginator("list_objects_v2")
     for page in paginator.paginate(Bucket=os.environ["IMAGES_BUCKET"], Prefix="albums/"):
         for item in page.get("Contents", []):
-            match = ALBUM_KEY.match(item.get("Key", ""))
-            album_id = match.group(1) if match else OTHER
+            album_id = _album_for(ALBUM_KEY.match(item.get("Key", "")), folders)
             sizes[album_id] = sizes.get(album_id, 0) + int(item.get("Size", 0))
             counts[album_id] = counts.get(album_id, 0) + 1
     return sizes, counts
 
 
-def parse_log(lines, totals, *, viewer_prefix="/"):
+def parse_log(lines, totals, folders, *, viewer_prefix="/"):
     """Add one CloudFront standard log's bytes per album to ``totals``."""
     fields = None
     for line in lines:
@@ -84,13 +90,12 @@ def parse_log(lines, totals, *, viewer_prefix="/"):
             sent = int(record.get("sc-bytes", "0"))
         except ValueError:
             continue
-        match = ALBUM_PATH.match(path[len(viewer_prefix) - 1:])
-        album_id = match.group(1) if match else OTHER
+        album_id = _album_for(ALBUM_PATH.match(path[len(viewer_prefix) - 1:]), folders)
         totals[album_id] = totals.get(album_id, 0) + sent
     return totals
 
 
-def day_bandwidth(day):
+def day_bandwidth(day, folders):
     """Bytes served per album on one UTC day, from that day's log files."""
     bucket = os.environ["MEDIA_LOGS_BUCKET"]
     # Album media is served only under the site's /media path.
@@ -104,11 +109,11 @@ def day_bandwidth(day):
             for item in page.get("Contents", []):
                 body = _client().get_object(Bucket=bucket, Key=item["Key"])["Body"].read()
                 text = gzip.decompress(body).decode("utf-8", errors="replace")
-                parse_log(text.splitlines(), totals, viewer_prefix=viewer_prefix)
+                parse_log(text.splitlines(), totals, folders, viewer_prefix=viewer_prefix)
     return totals
 
 
-def _ingest_days(today, remaining):
+def _ingest_days(today, remaining, folders):
     """Reduce every unprocessed complete log day in the window to a cache item."""
     table = _cache()
     state = table.get_item(Key={"cacheKey": STATE_KEY}, ConsistentRead=True).get("Item") or {}
@@ -120,7 +125,7 @@ def _ingest_days(today, remaining):
     while day <= last_ready:
         if callable(remaining) and remaining() < 60000:
             break
-        totals = day_bandwidth(day)
+        totals = day_bandwidth(day, folders)
         table.put_item(Item={"cacheKey": DAY_KEY.format(day=day.isoformat()), "bytes": totals})
         table.put_item(Item={"cacheKey": STATE_KEY, "lastDay": day.isoformat()})
         old = day - datetime.timedelta(days=WINDOW_DAYS + 5)
@@ -154,9 +159,9 @@ def window_bandwidth(first, last):
 
 
 def album_labels():
-    """Title, type, visibility and bin state for each album."""
-    labels = {}
-    scan = {"ProjectionExpression": "albumId, title, #type, visibility, trashedAt", "ExpressionAttributeNames": {"#type": "type"}}
+    """Title, type, visibility and bin state for each album, and the oldest albums' folder names."""
+    labels, folders = {}, {}
+    scan = {"ProjectionExpression": "albumId, title, #type, visibility, trashedAt, legacyS3Prefix", "ExpressionAttributeNames": {"#type": "type"}}
     table = _resource().Table(os.environ["ALBUMS_TABLE"])
     while True:
         page = table.scan(**scan)
@@ -169,8 +174,11 @@ def album_labels():
                 "visibility": item.get("visibility") if item.get("visibility") in {"public", "private", "unlisted"} else "unlisted",
                 "deleted": bool(item.get("trashedAt")),
             }
+            legacy = LEGACY_PREFIX.match(str(item.get("legacyS3Prefix") or ""))
+            if legacy:
+                folders[legacy.group(1)] = item["albumId"]
         if not page.get("LastEvaluatedKey"):
-            return labels
+            return labels, folders
         scan["ExclusiveStartKey"] = page["LastEvaluatedKey"]
 
 
@@ -205,10 +213,11 @@ def build_summary(storage, objects, bandwidth, labels, *, first, last, days, now
 def handler(_event, context):
     now = datetime.datetime.now(datetime.timezone.utc)
     remaining = getattr(context, "get_remaining_time_in_millis", None)
-    storage, objects = album_storage()
-    first, last, processed = _ingest_days(now.date(), remaining)
+    labels, folders = album_labels()
+    storage, objects = album_storage(folders)
+    first, last, processed = _ingest_days(now.date(), remaining, folders)
     bandwidth, days = window_bandwidth(first, last)
-    summary = build_summary(storage, objects, bandwidth, album_labels(), first=first, last=last, days=days, now=now)
+    summary = build_summary(storage, objects, bandwidth, labels, first=first, last=last, days=days, now=now)
     _cache().put_item(Item={"cacheKey": SUMMARY_KEY, "payload": json.dumps(summary, separators=(",", ":"))})
     logger.info("album_usage_run albums=%d log_days=%d processed=%d", summary["albumCount"], days, processed)
     return {"albums": summary["albumCount"], "logDays": days, "processed": processed}

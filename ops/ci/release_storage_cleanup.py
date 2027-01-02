@@ -212,7 +212,9 @@ def run(*, account, apply=False):
     if not re.fullmatch(r"[0-9]{12}", account) or aws("sts", "get-caller-identity").get("Account") != account:
         raise CleanupError("wrong AWS account")
     stack = aws("cloudformation", "describe-stacks", "--stack-name", BOOTSTRAP)["Stacks"][0]
-    if stack.get("StackStatus") != "UPDATE_COMPLETE" or not stack.get("EnableTerminationProtection"):
+    # A finished rollback is stable too: the stack is back on its last good template.
+    if (stack.get("StackStatus") not in {"UPDATE_COMPLETE", "UPDATE_ROLLBACK_COMPLETE"}
+            or not stack.get("EnableTerminationProtection")):
         raise CleanupError("bootstrap stack is not stable and protected")
     outputs = {p["OutputKey"]: p["OutputValue"] for p in stack["Outputs"]}
     bucket = outputs["ReleaseArtifactBucketName"]

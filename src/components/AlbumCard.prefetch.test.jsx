@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('react-blurhash', () => ({ Blurhash: () => <div /> }))
 vi.mock('../utils/api', () => ({ prefetchPublicAlbum: vi.fn(() => Promise.resolve()) }))
 vi.mock('../utils/routePreload', () => ({ preloadAlbumRoute: vi.fn(() => Promise.resolve()) }))
 
@@ -45,6 +44,15 @@ describe('AlbumCard intent prefetch', () => {
         act(() => vi.advanceTimersByTime(1))
         expect(preloadAlbumRoute).toHaveBeenCalledWith(album)
         expect(prefetchPublicAlbum).toHaveBeenCalledExactlyOnceWith(album.albumId)
+    })
+
+    it('prefetches under the address the album page will ask for', () => {
+        renderCard({ album: { ...album, slug: 'prague-2026' } })
+        const link = screen.getByRole('link', { name: /Public album/ })
+        expect(link).toHaveAttribute('href', '/album/prague-2026')
+        fireEvent.mouseEnter(link)
+        act(() => vi.advanceTimersByTime(250))
+        expect(prefetchPublicAlbum).toHaveBeenCalledExactlyOnceWith('prague-2026')
     })
 
     it('cancels incidental hover', () => {

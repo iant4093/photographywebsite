@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import './Explore.css'
+import './ExploreShared.css'
 import './Apps.css'
 import './TruongCam.css'
 import './DesktopApp.css'
@@ -47,7 +47,7 @@ const APPS = {
             ['watch-together', 'Watch Together', 'Two profiles watching Wing It! together with a party code beside the player'],
             ['roku', 'TruongFlix on Roku', 'Roku home screen with Agent 327 featured above Continue Watching'],
         ],
-        screenshotNote: 'Captured in the web player and a Roku simulator. Blender Open Movies artwork and frames © Blender Foundation. Wing It! by Blender Studio, CC BY 4.0. The Open Goldberg Variations performed by Kimiko Ishizaka.',
+        screenshotNote: <>Captured in the web player and a Roku simulator. Blender Open Movies artwork and frames © Blender Foundation | studio.blender.org, shared under <a href="https://studio.blender.org/remixing/">Creative Commons licenses</a>, generally CC BY. <a href="https://studio.blender.org/films/agent-327/pages/about/">Agent 327: Operation Barbershop</a> is CC BY-ND. Wing It! by Blender Studio, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The Open Goldberg Variations performed by Kimiko Ishizaka.</>,
     },
     truongphoto: {
         title: 'TruongPhoto',

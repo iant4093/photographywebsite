@@ -101,6 +101,7 @@ function ManageAlbums() {
     const setType = useCallback((value) => updateParams({ type: value, album: null }), [updateParams])
 
     const [users, setUsers] = useState([])
+    const [usersChecked, setUsersChecked] = useState(false)
     const [userSearch, setUserSearch] = useState('')
     const [viewMode, setViewMode] = useNavigationState('viewMode', 'manage')
 
@@ -193,6 +194,8 @@ function ManageAlbums() {
                 setUsers(page.users)
             } catch (err) {
                 if (err?.name !== 'AbortError') console.error('Failed to load users:', err)
+            } finally {
+                if (!controller.signal.aborted) setUsersChecked(true)
             }
         }
         load()
@@ -214,7 +217,9 @@ function ManageAlbums() {
     const {
         albums, setAlbums, patch: patchCatalogAlbum, remove: removeCatalogAlbum, restore: restoreCatalogAlbum,
         loading, loadingMore, refreshing, catalogError, retry: retryCatalog,
-    } = useAdminAlbumCatalog(catalogParams, getIdToken, scope === 'public' || scope === 'unlisted' ? '' : scope)
+    } = useAdminAlbumCatalog(catalogParams, getIdToken, scope === 'public' || scope === 'unlisted' ? '' : scope,
+    // A client's albums are found by account. Wait for the account list, so they are not loaded twice.
+    scope === 'public' || scope === 'unlisted' || Boolean(selectedOwnerSub) || usersChecked)
     const catalogKey = `${scope}:${typeFilter}`
     const catalogKeyRef = useRef(catalogKey)
     useEffect(() => { catalogKeyRef.current = catalogKey }, [catalogKey])
@@ -399,6 +404,7 @@ function ManageAlbums() {
             return
         }
         setExpandedAlbumId(album.albumId)
+        setAlbumImages([])
         setLightboxImageKey(null)
         const controller = new AbortController()
         mediaController.current = controller
@@ -426,6 +432,7 @@ function ManageAlbums() {
         } catch (err) {
             if (request !== mediaRequest.current) return
             console.error('Failed to load album images:', err)
+            setExpandedAlbumId(null)
             setActionError(err.message)
         } finally {
             if (request === mediaRequest.current) setLoadingImages(false)
@@ -454,7 +461,7 @@ function ManageAlbums() {
         } catch (err) {
             setActionError(err.message)
         } finally {
-            if (request === mediaRequest.current) setLoadingMoreMedia(false)
+            setLoadingMoreMedia(false)
         }
     }
 
@@ -551,7 +558,8 @@ function ManageAlbums() {
             } else {
                 patchAlbum(album.albumId, { ...updates, ...(updated || {}), publishAt: updated?.publishAt ?? null })
             }
-            setActionSuccess(message)
+            // A cancel can come after the publish time; the answer knows.
+            setActionSuccess(updated?.visibility === 'public' ? 'Album published.' : message)
         } catch (err) {
             setActionError(err.message)
         } finally {
@@ -564,9 +572,19 @@ function ManageAlbums() {
         setActionError('')
         setAlbumSaving(albumId, true)
         try {
-            const updates = { title: editTitle, description: editDesc, category: editCategory }
-            if (editDate) updates.createdAt = new Date(editDate + 'T12:00:00').toISOString()
+            // Only what changed here: this list may hold values that were
+            // edited in another tab since.
+            const updates = {}
+            if (editTitle !== editOriginal.title) updates.title = editTitle
+            if (editDesc !== editOriginal.description) updates.description = editDesc
+            if (editCategory !== editOriginal.category) updates.category = editCategory
+            if (editDate && editDate !== editOriginal.date) updates.createdAt = new Date(editDate + 'T12:00:00').toISOString()
             Object.assign(updates, publishTimeChange(albums.find((album) => album.albumId === albumId)))
+            if (!Object.keys(updates).length) {
+                closeEditor(albumId)
+                setActionSuccess('Album updated.')
+                return
+            }
             const token = await getIdToken()
             const updated = await updateAlbum(token, albumId, updates)
             patchAlbum(albumId, {
@@ -574,6 +592,16 @@ function ManageAlbums() {
                 ...(updated || {}),
                 ...(Object.hasOwn(updates, 'publishAt') ? { publishAt: updated?.publishAt ?? null } : {}),
             })
+            if ((updated?.category ?? editCategory) !== editOriginal.category) {
+                // The answer has no category order, and the one from the old
+                // category would move the whole new category.
+                setAlbums((current) => {
+                    const category = current.find((album) => album.albumId === albumId)?.category
+                    const neighbor = current.find((album) => album.albumId !== albumId && album.category === category)
+                    return current.map((album) => (album.albumId === albumId
+                        ? { ...album, galleryCategoryOrder: neighbor?.galleryCategoryOrder } : album))
+                })
+            }
             closeEditor(albumId)
             setActionSuccess('Album updated.')
             refreshBackupStatus()
@@ -944,6 +972,14 @@ function ManageAlbums() {
     const lightboxIndex = lightboxImageKey === null ? -1 : albumImages.findIndex((image, index) => photoSelectionKey(image, index) === lightboxImageKey)
     const lightboxImage = lightboxIndex >= 0 ? albumImages[lightboxIndex] : null
     const lightboxAlbum = albums.find((album) => album.albumId === expandedAlbumId)
+    // Protected photos stop opening after a while. Asking for the album again,
+    // even one item, renews access, and the viewer then retries the photo.
+    async function renewMediaAccess() {
+        if (!lightboxAlbum || lightboxAlbum.visibility === 'public') return
+        try {
+            await fetchAlbumMediaPage(await getIdToken(), lightboxAlbum.albumId, { limit: 1 })
+        } catch { /* The viewer offers another try. */ }
+    }
     const showPhotoLightbox = typeFilter === 'photo' && expandedAlbumId && lightboxImage
     const navigateLightbox = (direction) => {
         if (!albumImages.length || lightboxIndex < 0 || deletingImageKey || confirmDialog) return
@@ -1150,6 +1186,7 @@ function ManageAlbums() {
                         images={albumImages}
                         index={lightboxIndex}
                         ariaLabel="Manage photo viewer"
+                        onMediaError={renewMediaAccess}
                         onClose={() => { setLightboxImageKey(null); setLightboxNotice(null) }}
                         onNext={() => navigateLightbox(1)}
                         onPrevious={() => navigateLightbox(-1)}
@@ -1318,6 +1355,7 @@ function ManageAlbums() {
                                                                 editingThumbTime={editingThumbTime}
                                                                 setEditingThumbTime={setEditingThumbTime}
                                                                 onScrubberVideo={(el) => { scrubberVideoRef.current = el }}
+                                                                onScrubberRefused={renewMediaAccess}
                                                                 updatingThumb={updatingThumb}
                                                                 onSaveThumb={handleChangeVideoThumbnail}
                                                             />

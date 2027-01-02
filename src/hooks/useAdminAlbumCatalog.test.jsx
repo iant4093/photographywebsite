@@ -91,3 +91,18 @@ it('drops the snapshot when the session changes and restores a locally removed a
     expect(result.current.albums).toEqual([])
     await waitFor(() => expect(result.current.albums).toHaveLength(2))
 })
+it('waits for a client’s account before asking, so the list loads once', async () => {
+    api.fetchAlbumsFilteredPage.mockResolvedValue({ items: [{ ...album(1), ownerEmail: 'client@example.com' }], nextCursor: null })
+    const byEmail = { type: 'photo', visibility: 'private', limit: 100, ownerEmail: 'client@example.com' }
+    const bySub = { type: 'photo', visibility: 'private', limit: 100, ownerSub: 'client-sub' }
+    const { result, rerender } = renderHook(
+        ({ options, ready }) => useAdminAlbumCatalog(options, token, 'client@example.com', ready),
+        { initialProps: { options: byEmail, ready: false } },
+    )
+    await act(async () => {})
+    expect(api.fetchAlbumsFilteredPage).not.toHaveBeenCalled()
+    expect(result.current.loading).toBe(true)
+    rerender({ options: bySub, ready: true })
+    await waitFor(() => expect(result.current.albums).toHaveLength(1))
+    expect(api.fetchAlbumsFilteredPage).toHaveBeenCalledExactlyOnceWith(bySub, 'token', expect.any(Object))
+})

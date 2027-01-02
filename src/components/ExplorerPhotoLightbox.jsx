@@ -32,6 +32,7 @@ export default function ExplorerPhotoLightbox(props) {
     const { containerRef, sizesFor, bounds } = useContainedImageSizes()
     const isTouch = useMediaQuery('(pointer: coarse)')
     const [entranceFinished, setEntranceFinished] = useState(false)
+    const [failedImage, setFailedImage] = useState(null)
     const image = props.images[props.index]
     const imageId = image ? (mediaId(image) || props.index) : null
     const refreshRef = useRef({ image, callback: props.onBeforeRefresh })
@@ -48,6 +49,10 @@ export default function ExplorerPhotoLightbox(props) {
     const beforeMessage = comparisonRequested && !showingBefore
         ? unavailable ? 'Unable to locate original' : image?.before?.status === 'failed' ? 'Original could not be loaded.' : 'Loading original…'
         : ''
+    const reportFailure = event => {
+        setFailedImage(imageId)
+        props.onMediaError?.(event)
+    }
     // Pointing at or focusing the button usually precedes a click, so the
     // lookup starts early; the refresh hook shares one request per photo.
     const lookUpOriginal = event => {
@@ -88,7 +93,8 @@ export default function ExplorerPhotoLightbox(props) {
                 || dialog.querySelector('.linen-lightbox-share')?.textContent.includes('Link Copied')) return
             if (Date.now() - lastInput.current < 200) { schedule(); return }
             const frame = dialog.querySelector('.linen-lightbox-photo-frame:not(.is-hidden):not(.is-outgoing)')
-            if (image && (!frame?.classList.contains('is-loaded') || Number(getComputedStyle(frame).opacity || 1) < .99
+            // A photo that failed has nothing to wait for; the full viewer asks again.
+            if (image && failedImage !== imageId && (!frame?.classList.contains('is-loaded') || Number(getComputedStyle(frame).opacity || 1) < .99
                 || frame.getAnimations?.({ subtree: true }).some(animation => animation.playState === 'running'))) return
             setViewer(() => state.Viewer)
         }
@@ -108,7 +114,7 @@ export default function ExplorerPhotoLightbox(props) {
             dialog.removeEventListener('pointerup', schedule)
             dialog.removeEventListener('keyup', schedule)
         }
-    }, [state.Viewer, Viewer, outgoing, image])
+    }, [state.Viewer, Viewer, outgoing, image, imageId, failedImage])
 
     // Keep refreshing the original status while an active zoom delays the viewer handoff.
     useEffect(() => {
@@ -192,13 +198,13 @@ export default function ExplorerPhotoLightbox(props) {
                             alt={photoDescription(image, props.ariaLabel, props.index, props.images.length)}
                             className={`linen-lightbox-photo linen-lightbox-edited object-contain relative z-30 ${readyImage === imageId ? 'is-loaded' : ''}`}
                             style={PHOTO_STYLE}
-                            onError={props.onMediaError}
+                            onError={reportFailure}
                             onLoad={event => {
                                 const element = event.currentTarget
                                 afterImageDecode(element, () => {
                                     setPreview(current => current.id === imageId ? { ...current, ready: { id: imageId, image } } : current)
                                     markImageReady(element.currentSrc || element.src)
-                                }, props.onMediaError)
+                                }, reportFailure)
                             }} />
                         {comparisonRequested && beforeUrl && <PhotoZoomFrame key={beforeKey} bounds={bounds}
                             loaded={originalReady} visible={showingBefore} src={beforeUrl} srcSet={beforeSet || undefined}

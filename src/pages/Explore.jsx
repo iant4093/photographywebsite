@@ -30,6 +30,7 @@ import {
     resolveMediaDownloadUrl,
     startBrowserDownload,
 } from '../utils/mediaUrls'
+import './ExploreShared.css'
 import './Explore.css'
 import { shareUrlForAlbumPhoto } from '../utils/share'
 import { saveVerticalScroll } from '../utils/scroll'
@@ -608,6 +609,7 @@ function ExploreModule({ mode }) {
 
 function TemporalExplorer({ mode }) {
     const config = TEMPORAL_CONFIG[mode]
+    const { key: entryKey } = useLocation()
     const [searchParams, setSearchParams] = useSearchParams()
     const [facetState, setFacetState] = useState({ items: [], initialPage: null, loading: true, error: '' })
     const [pageState, setPageState] = useNavigationState('explore-page', { key: '', items: [], nextCursor: null, seed: '', error: '' })
@@ -720,6 +722,9 @@ function TemporalExplorer({ mode }) {
         const loadPage = async () => {
             await Promise.resolve()
             if (disposed || !requestKey || facetState.loading || facetState.error) return
+            // A new history entry starts without photos, so wait for the choice
+            // to be in the address and load again whenever the entry changes.
+            if (requestedValue !== value) return
             if (pageStateRef.current.key === requestKey && pageStateRef.current.items.length) return
             const snapshot = readExploreBrowseState(requestKey)
             if (snapshot) {
@@ -793,8 +798,8 @@ function TemporalExplorer({ mode }) {
             }
         }
     }, [
-        activeFacet, beginPhotoOperation, cancelPhotoOperation, commitPage, facetState.error,
-        facetState.initialPage, facetState.loading, mode, photoOperationIsCurrent, requestKey, value, setPageState,
+        activeFacet, beginPhotoOperation, cancelPhotoOperation, commitPage, entryKey, facetState.error,
+        facetState.initialPage, facetState.loading, mode, photoOperationIsCurrent, requestKey, requestedValue, value, setPageState,
     ])
 
     const chooseFacet = nextValue => {

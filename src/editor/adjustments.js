@@ -475,8 +475,22 @@ function preparedValues(settings, flags) {
     }
 }
 
+// Four strong pulls can squeeze black and white together or swap them.
+export function keepTonalRange(settings) {
+    const squeeze = (settings.shadows - settings.highlights) * 1.25 + (settings.blacks - settings.whites) * 0.65
+    if (squeeze <= 205) return settings
+    const keep = 205 / squeeze
+    return {
+        ...settings,
+        highlights: settings.highlights * keep,
+        shadows: settings.shadows * keep,
+        whites: settings.whites * keep,
+        blacks: settings.blacks * keep,
+    }
+}
+
 export function processImagePixels(input, width, height, candidate, { clipping = false, onProgress, spatialCache } = {}) {
-    const settings = sanitizeAdjustments(candidate)
+    const settings = keepTonalRange(sanitizeAdjustments(candidate))
     const source = input instanceof Uint8ClampedArray ? input : new Uint8ClampedArray(input)
     const flags = activeProcessingFlags(settings)
     if (noPixelAdjustments(flags, clipping)) return copySource(source, onProgress)
@@ -521,10 +535,22 @@ export function processImagePixels(input, width, height, candidate, { clipping =
             const originalLuma = red * 0.2126 + green * 0.7152 + blue * 0.0722
             const normalizedLuma = originalLuma / 255
             const shadowMask = (1 - normalizedLuma) ** 2
-            const highlightMask = normalizedLuma ** 2
+            // Past this point a strong pull would darken brighter tones below
+            // dimmer ones, so the curve levels off at its peak instead.
+            const highlightPeak = settings.highlights < 0 ? Math.min(normalizedLuma, -102 / settings.highlights) : normalizedLuma
+            const highlightMask = highlightPeak ** 2
             const shadowLift = settings.shadows * shadowMask * 1.25 + settings.blacks * (1 - normalizedLuma) * 0.65
             const highlightLift = settings.highlights * highlightMask * 1.25 + settings.whites * normalizedLuma * 0.65
-            const tonalLift = shadowLift + highlightLift
+            let tonalLift = shadowLift + highlightLift - (normalizedLuma - highlightPeak) * 255
+            // Whites, shadows and blacks can keep pulling a tone that exposure
+            // pushed past white. It must not end below the whole curve's peak.
+            const pull = settings.highlights + Math.min(0, settings.shadows)
+            if (normalizedLuma > 1 && pull < 0) {
+                const ends = Math.min(0, (settings.whites - settings.blacks) * 0.65)
+                const held = Math.min(normalizedLuma, Math.max(1, (255 + ends - 2.5 * Math.min(0, settings.shadows)) / (-2.5 * pull)))
+                tonalLift = Math.max(tonalLift, settings.shadows * (1 - held) ** 2 * 1.25 + settings.blacks * (1 - held) * 0.65
+                    + settings.highlights * held ** 2 * 1.25 + settings.whites * held * 0.65 - (normalizedLuma - held) * 255)
+            }
             red += tonalLift
             green += tonalLift
             blue += tonalLift
@@ -545,6 +571,11 @@ export function processImagePixels(input, width, height, candidate, { clipping =
             green = values.curve[Math.round(clamp(green))]
             blue = values.curve[Math.round(clamp(blue))]
         }
+
+        // The preview also limits light here, before any color edit.
+        red = clamp(red)
+        green = clamp(green)
+        blue = clamp(blue)
 
         let channel
         if (flags.hue) {

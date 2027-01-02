@@ -2,9 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { PanelLoading } from '../AdminKit'
 import SiteSelect from '../../SiteSelect'
 import useMediaQuery from '../../../hooks/useMediaQuery'
-import { fetchAlbumsFiltered } from '../../../utils/api'
 import { mediaDisplayUrl, mediaPreviewSrcSet, mediaThumbnailUrl } from '../../../utils/mediaUrls'
-import { FAVORITE_ALBUMS_QUERY, loadAlbumPhotos, mediaKey } from './favoritesData'
+import { fetchFavoriteAlbums, loadAlbumPhotos, mediaKey } from './favoritesData'
 
 // A drag this far (px), or a quick flick, decides the photo.
 export const SWIPE_THRESHOLD = 110
@@ -67,12 +66,12 @@ export default function SwipeFavorites({
     const openAlbumId = useRef('')
     const sequence = useRef(0)
     const lastRefresh = useRef(0)
+    const [redraw, setRedraw] = useState(0)
 
     const albumsRequest = useRef(0)
     const loadAlbums = useCallback(() => {
         const ticket = ++albumsRequest.current
-        return getIdToken()
-            .then((token) => fetchAlbumsFiltered({ ...FAVORITE_ALBUMS_QUERY }, token))
+        return fetchFavoriteAlbums(getIdToken, () => ticket === albumsRequest.current)
             .then((items) => {
                 if (ticket !== albumsRequest.current) return
                 setAlbums(items.filter((album) => album.type !== 'video'))
@@ -149,6 +148,8 @@ export default function SwipeFavorites({
             const update = (photo) => ({ ...photo, ...(fresh.get(mediaKey(photo)) || {}), isFavorite: photo.isFavorite })
             setDeck((current) => current.map(update))
             setHistory((current) => current.map((entry) => ({ ...entry, photo: update(entry.photo) })))
+            // The address often stays the same, and then only a new image asks again.
+            setRedraw((current) => current + 1)
         } catch {
             // The card keeps its placeholder; the next error retries.
         }
@@ -331,7 +332,7 @@ export default function SwipeFavorites({
                                 onPointerCancel={cancelDrag}
                                 onLostPointerCapture={cancelDrag}
                             >
-                                <SwipePhoto photo={top} eager onError={refreshUrls} />
+                                <SwipePhoto key={redraw} photo={top} eager onError={refreshUrls} />
                                 <span className="favorite-swipe-stamp is-favorite" style={{ opacity: Math.max(0, lean) }} aria-hidden="true">Favorite</span>
                                 <span className="favorite-swipe-stamp is-skip" style={{ opacity: Math.max(0, -lean) }} aria-hidden="true">Skip</span>
                             </div>

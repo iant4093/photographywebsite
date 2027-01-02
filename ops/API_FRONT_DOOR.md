@@ -54,10 +54,17 @@ route overrides below apply to all callers combined, not to each visitor:
 
 | Routes | Requests/second | Burst |
 |---|---:|---:|
-| Login, login challenge, contact, album/shared print, print session | 2 | 10 |
-| Album/shared ZIP, download URL, and original comparison | 5 | 20 |
+| Login, login challenge, contact | 20 | 40 |
+| Album/shared ZIP, download URL, and original comparison | 20 | 40 |
 | Analytics event ingestion | 10 | 25 |
 | Public Explore | 5 | 15 |
+
+The first two rows stay above what one address can send before the WAF stops
+it (about 17 a second), so one visitor can't use them up for everyone; the
+per-address limits in the code reject that visitor. Past a function's reserved
+concurrency callers get a server error, so a flood can also raise the "Website
+features failing" alarm: check the access log for one busy address before
+rolling back a release.
 
 Every other route uses the stage default, including gallery lists, details, and
 uploads. Detailed route metrics are off.
@@ -70,9 +77,7 @@ Gateway's route throttles still cap aggregate Explore traffic at 5 requests per
 second, so one busy IP can slow Explore for others for a window but cannot raise
 its cost.
 It protects the frontend, API, and public media on the site distribution. The
-legacy media distribution shares the ACL during redirect verification. Its
-attachment is retired once the legacy host only redirects. The per-IP limits,
-per 300-second window, are:
+per-IP limits, per 300-second window, are:
 
 | Scope | Requests per IP per 5 minutes |
 |---|---:|
@@ -218,7 +223,8 @@ missing or longer than 256 characters, are rejected before any key fetch.
 
 Login, login challenge, contact, and shared-album viewing apply the per-IP rate
 limit before Turnstile verification. Login and login challenge then apply a
-per-user limit after Turnstile.
+per-user limit after Turnstile. The passkey step has no Turnstile check, so it
+counts per sign-in session and never uses up that email's code tries.
 
 ZIP status, download URL, original comparison, and print requests that name an
 album ID first check the local cache of confirmed denials
@@ -259,6 +265,11 @@ Changes to the front door are a separate manual operation:
 6. Run the credential-free public smoke test (`ops/ci/public_smoke.sh`) and
    the scheduled drift audit. Keep only aggregate evidence, with secrets
    redacted.
+
+`ops/edge_run.sh` does steps 3 and 4 with every argument filled in from the live
+setup: run it without options to see the plan, then with `--apply <ETag>` using
+the ETag it showed. It also prints the new hash for the
+[edge contract](PRIVATE_MEDIA.md#regenerate-the-edge-contract).
 
 Run each helper with `--help` for its required arguments. Apply refuses a stale
 ETag, a changed origin, a certificate, parameter, or WAF resource that does not
@@ -307,8 +318,7 @@ restricted security data.
 The site serves public media under `/media/` through the tag-restricted S3
 access point in `ops/public_media_origin_template.yaml`. Its cache policy includes
 a fixed header added at the edge so public and signed requests for the same
-object have distinct cache keys. Album revocations invalidate both distributions
-while old links are in use. Original and ZIP downloads use
+object have distinct cache keys. Original and ZIP downloads use
 [signed URLs on the site](#signed-downloads), with presigned S3 URLs only as a
 fallback.
 

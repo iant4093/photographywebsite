@@ -40,11 +40,11 @@ class LogParsingTests(unittest.TestCase):
                  + log_line("/site/hero/reel.m3u8", 300)
                  + "2026-10-01\t10:00:00\tSEA19\t-\t198.51.100.7\tGET\th\t/albums/x\t304\n"
                  + "\n#comment\n").splitlines()
-        totals = album_usage.parse_log(lines, {})
+        totals = album_usage.parse_log(lines, {}, {})
         self.assertEqual(totals, {A: 1050, B: 7, album_usage.OTHER: 300})
         self.assertNotIn("198.51.100.7", json.dumps(totals))
         # Lines before a #Fields header cannot be read and are skipped.
-        self.assertEqual(album_usage.parse_log([log_line("/albums/x", 5)], {}), {})
+        self.assertEqual(album_usage.parse_log([log_line("/albums/x", 5)], {}, {}), {})
 
 
 class SummaryTests(unittest.TestCase):
@@ -166,6 +166,22 @@ class UsageRunTests(unittest.TestCase):
         rows = {row["albumId"]: row for row in summary["byBandwidth"]}
         self.assertEqual(rows[A]["bandwidthBytes"], 1005 + 125)
         self.assertEqual(summary["otherBandwidthBytes"], 18)
+
+    def test_the_oldest_albums_count_by_their_folder_name(self):
+        named = "44444444-4444-4444-8444-444444444444"
+        boto3.resource("dynamodb", region_name="us-west-2").Table("albums-usage").put_item(Item={
+            "albumId": named, "title": "Oldest", "type": "photo", "visibility": "public",
+            "legacyS3Prefix": "albums/legacy-folder/",
+        })
+        boto3.client("s3", region_name="us-west-2").put_object(
+            Bucket="logs-usage", Key=f"frontend/{DIST}.2026-10-03-03.legacy.gz",
+            Body=log(("/media/albums/legacy-folder/c.jpg", 70), ("/media/albums/unknown-folder/d.jpg", 6)),
+        )
+        self.assertEqual(self.run_job()["albums"], 3)
+        summary = self.summary()
+        row = next(row for row in summary["byStorage"] if row["albumId"] == named)
+        self.assertEqual((row["title"], row["storageBytes"], row["objectCount"], row["bandwidthBytes"]), ("Oldest", 5, 1, 70))
+        self.assertEqual(summary["otherBandwidthBytes"], 9 + 6)
 
     def test_a_run_stops_reading_logs_when_time_is_short(self):
         self.assertEqual(self.run_job(remaining=1000), {"albums": 2, "logDays": 0, "processed": 0})

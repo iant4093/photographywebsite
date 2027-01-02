@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { v4 as uuidv4 } from 'uuid'
 import SiteSelect from '../components/SiteSelect'
@@ -11,7 +11,7 @@ import '../components/admin/upload/upload.css'
 import { useAuth } from '../context/auth'
 import { useLeaveGuard } from '../hooks/useLeaveGuard'
 import { useUploadProgress } from '../hooks/useUploadProgress'
-import { createAlbum } from '../utils/adminApi'
+import { createAlbum, updateAlbum } from '../utils/adminApi'
 import { albumPath } from '../utils/albumRoutes'
 import { currentLocalDateInputValue } from '../utils/date'
 import { createMediaUploadSession, UPLOAD_RETRY_HINT } from '../utils/mediaUpload'
@@ -100,6 +100,15 @@ function UploadDone({ result, onCreateAnother }) {
     )
 }
 
+const isScheduled = (details) => details?.visibility === 'public' && details.scheduled
+
+// An upload may finish after the time it was `submitted` with; it then
+// publishes on the next check.
+function detailsProblem(details, submitted) {
+    if (!details.category.trim()) return 'Enter a category before uploading.'
+    return isScheduled(details) && !isScheduled(submitted) ? publishScheduleError(details.publishValue) : ''
+}
+
 // One form for photo and video albums. Each type keeps its own pipeline:
 // photos are resized in the browser, videos get a chosen poster frame and are
 // transcoded by the backend after the album is saved.
@@ -122,6 +131,10 @@ function UploadForm({ type, initialClient, onBusyChange }) {
     const [scheduled, setScheduled] = useState(false)
     const [publishValue, setPublishValue] = useState(defaultPublishValue)
     const audience = visibility === 'public' && scheduled ? 'scheduled' : visibility
+    const form = useRef(null)
+    useLayoutEffect(() => {
+        form.current = { title, description, category, albumDate, visibility, ownerEmail, scheduled, publishValue, backupToGoogleDrive }
+    })
 
     // File input ref to clear after upload
     const fileInputRef = useRef(null)
@@ -191,17 +204,12 @@ function UploadForm({ type, initialClient, onBusyChange }) {
         event.preventDefault()
         setError('')
         setResult(null)
-        const albumCategory = category.trim()
-        if (!albumCategory) {
-            setError('Enter a category before uploading.')
+        const submitted = form.current
+        const problem = detailsProblem(submitted)
+        if (problem) {
+            setError(problem)
             return
         }
-        const scheduling = visibility === 'public' && scheduled
-        if (scheduling && publishScheduleError(publishValue)) {
-            setError(publishScheduleError(publishValue))
-            return
-        }
-        const publishAt = scheduling ? publishAtIso(publishValue) : null
         setUploading(true)
         onBusyChange(true)
         const transfer = startUpload(entries.map(({ file }) => file))
@@ -230,36 +238,54 @@ function UploadForm({ type, initialClient, onBusyChange }) {
             transfer.finalize()
             const token = await getIdToken()
 
-            const createdAlbum = await createAlbum(token, session.commitBody({
+            // The form stays open while files upload, so save what it says now.
+            const details = form.current
+            const problem = detailsProblem(details, submitted)
+            if (problem) throw new Error(problem)
+            const isPrivate = details.visibility === 'private'
+            const publishAt = isScheduled(details) ? publishAtIso(details.publishValue) : null
+            const body = {
                 albumId,
                 uploadRequestId: albumId,
                 // Video albums tell the backend to start transcoding.
                 ...(video ? { type: 'video' } : {}),
-                title,
-                description,
-                category: albumCategory,
+                title: details.title,
+                description: details.description,
+                category: details.category.trim(),
                 // A video album's cover is its poster image.
                 coverImageUrl: video ? cover.thumbKey : cover.rawKey,
                 coverThumbKey: cover.thumbKey,
                 coverBlurhash: cover.blurhash,
                 images: finalImages, // Persist specific processed manifest
                 s3Prefix,
-                createdAt: new Date(albumDate + 'T12:00:00').toISOString(),
+                createdAt: new Date(details.albumDate + 'T12:00:00').toISOString(),
                 // A scheduled album stays link-only, with sharing off, until its time.
-                visibility: publishAt ? 'unlisted' : visibility,
-                ownerEmail: visibility === 'private' ? ownerEmail : '',
-                isShared: !publishAt && visibility === 'unlisted',
+                visibility: publishAt ? 'unlisted' : details.visibility,
+                ownerEmail: isPrivate ? details.ownerEmail : '',
+                isShared: !publishAt && details.visibility === 'unlisted',
                 ...(publishAt ? { publishAt } : {}),
-                backupToGoogleDrive,
-            }))
+                backupToGoogleDrive: details.backupToGoogleDrive,
+            }
+            const createdAlbum = await session.commit(body, {
+                create: next => createAlbum(token, next),
+                update: () => updateAlbum(token, albumId, {
+                    title: body.title,
+                    description: body.description,
+                    category: body.category,
+                    createdAt: body.createdAt,
+                    visibility: body.visibility,
+                    ...(isPrivate ? { ownerEmail: body.ownerEmail } : {}),
+                    ...(body.visibility === 'unlisted' ? { isShared: body.isShared, publishAt } : {}),
+                }),
+            })
             uploadSession.current = null
 
             const createdId = createdAlbum?.albumId || albumId
             setResult({
                 albumId: createdId,
                 type,
-                audience: publishAt ? 'scheduled' : visibility,
-                ownerEmail: visibility === 'private' ? ownerEmail : '',
+                audience: publishAt ? 'scheduled' : details.visibility,
+                ownerEmail: isPrivate ? details.ownerEmail : '',
                 scheduledFor: publishAt ? (createdAlbum?.publishAt || publishAt) : null,
                 shareLink: !publishAt && createdAlbum?.shareCode ? `${window.location.origin}/sharedalbum/${createdAlbum.shareCode}` : '',
                 publicPath: albumPath({ ...createdAlbum, albumId: createdId, type }),
@@ -273,7 +299,6 @@ function UploadForm({ type, initialClient, onBusyChange }) {
             setScheduled(false)
             setPublishValue(defaultPublishValue())
         } catch (err) {
-            uploadSession.current?.rejectCommit(err)
             setError(err.message || 'Upload failed.')
         } finally {
             transfer.stop()
@@ -375,6 +400,7 @@ function UploadForm({ type, initialClient, onBusyChange }) {
                                         <VideoThumbnailScrubber
                                             file={entry.file}
                                             time={entry.time}
+                                            disabled={uploading}
                                             onTimeChange={(value) => handleTimeChange(index, value)}
                                         />
                                     ) : (

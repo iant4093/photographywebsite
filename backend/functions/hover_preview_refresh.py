@@ -57,8 +57,3 @@ def request_hover_preview_refresh(album_id):
             type(error).__name__,
         )
         return False
-
-
-def reset_hover_preview_refresh_client_for_tests():
-    global _sqs
-    _sqs = None

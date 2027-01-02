@@ -1,6 +1,7 @@
 """Read the normal site's public API and copy its public media, within a monthly limit."""
 
 import gzip
+import http.client
 import json
 import shutil
 import time
@@ -52,7 +53,7 @@ def _open(address, headers=None, method="GET"):
         if error.code in (404, 410):
             raise NotFound(address) from None
         raise SourceError(f"the normal site answered {error.code}") from None
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise SourceError(type(error).__name__) from None
 
 
@@ -180,6 +181,10 @@ class Source:
                 return int(response.headers.get("Content-Length") or 0)
         except (NotFound, SourceError, ValueError):
             return 0
+
+
+def joined_address(base, reference):
+    return urllib.parse.urljoin(base, urllib.parse.quote(reference, safe="%/:?#[]@!$&'()*+,;=~"))
 
 
 def media_address(key):

@@ -2,7 +2,7 @@ import datetime
 import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, patch
 
 from test_support import response_body
 
@@ -237,6 +237,21 @@ class ContactExpandedTests(unittest.TestCase):
             self.assertEqual(response["statusCode"], status)
             send.assert_not_called()
             self.assertEqual(audit.call_args.kwargs["reason_code"], reason)
+
+    def test_reply_writes_to_an_ordinary_address_and_odd_ones_still_arrive(self):
+        for address, expected in (
+            ("O'Brien+Photos@Example.com", "o'brien+photos@example.com"),
+            ("a,b@example.com", None),
+        ):
+            event = self.event()
+            event["body"] = json.dumps({**json.loads(event["body"]), "email": address})
+            with self.subTest(address=address), patch.object(
+                contact, "verify_turnstile", return_value=True
+            ), patch.object(contact, "check_rate_limit", return_value=True), patch.object(
+                contact, "send_email"
+            ) as send:
+                self.assertEqual(contact.handler(event, CONTEXT)["statusCode"], 200)
+            self.assertEqual(send.call_args.kwargs["reply_to"], expected)
 
     def test_validation_and_delivery_failures_are_safe(self):
         self.assertEqual(contact.handler(public_event({}), CONTEXT)["statusCode"], 400)

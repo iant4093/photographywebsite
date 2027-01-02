@@ -2,10 +2,10 @@ import { Link } from 'react-router'
 import LegalPage, { SupportEmail } from '../components/LegalPage'
 
 export default function PrintPolicy() {
-    return <LegalPage title="Print Orders & Returns" updated="November 18, 2026">
+    return <LegalPage title="Print Orders & Returns" updated="January 2, 2027">
         <section>
             <h2>Ordering a print</h2>
-            <p>Choose “Order a Print” on an eligible photograph to open it on Pictorem’s website in a new tab. You place your order directly with Pictorem. Pictorem handles checkout, production, shipping, and order support under its <a href="https://www.pictorem.com/terms.html">sales terms</a>. I may receive a rebate through <a href="https://www.pictorem.com/pro/i/dynamiclink.html">Pictorem’s PRO program</a> when you purchase through a print link. For a private or share-code gallery, clicking sends Pictorem a temporary link to the selected photo. Read the <Link to="/privacy">Privacy Notice</Link> for details about the photo handoff.</p>
+            <p>Choose “Order a Print” on an eligible photograph to open it on Pictorem’s website in a new tab. You place your order directly with Pictorem. Pictorem handles checkout, production, shipping, and order support under its <a href="https://www.pictorem.com/terms.html">sales terms</a>. I may earn a profit through <a href="https://www.pictorem.com/pro/i/dynamiclink.html">Pictorem’s PRO program</a> on prints ordered through these links. Any profit is included in the price you see. For a private or share-code gallery, clicking sends Pictorem a temporary link to the selected photo. Read the <Link to="/privacy">Privacy Notice</Link> for details about the photo handoff.</p>
         </section>
         <section>
             <h2>Before paying</h2>

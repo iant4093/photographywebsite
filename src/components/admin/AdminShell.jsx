@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../../context/auth'
 import useConfirm from '../../hooks/useConfirm'
+import useMediaQuery from '../../hooks/useMediaQuery'
 import { pendingWorkMessage } from '../../hooks/useLeaveGuard'
 import { prefetchAdminRoute } from '../../utils/adminRouteLoaders'
 import { ADMIN_NAV, LOCKED_ADMIN_NAV, isNavItemActive } from './adminNav'
@@ -98,6 +99,8 @@ export default function AdminShell({ theme, onToggleTheme }) {
     const [menuPath, setMenuPath] = useState(null)
     const menuOpen = menuPath === pathname
     const setMenuOpen = open => setMenuPath(open ? pathname : null)
+    // A wide page shows the sidebar, and no Close button, in place of the sheet.
+    if (useMediaQuery('(min-width: 900px)') && menuPath) setMenuPath(null)
 
     // Ask before a sidebar action would cancel work the page has flagged.
     // Returns true when the action may go ahead right away.

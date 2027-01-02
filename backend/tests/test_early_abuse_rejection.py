@@ -3,7 +3,7 @@
 import json
 import os
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import test_support  # noqa: F401
 from test_rate_limit_denial_cache import RateTable

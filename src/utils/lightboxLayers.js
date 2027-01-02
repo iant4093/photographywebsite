@@ -17,6 +17,8 @@ function isolateTopLayer() {
     const top = layers.at(-1)?.dialog
     if (!top) return
     for (const element of document.body.children) {
+        // A security check the visitor must answer stays usable over a photo.
+        if (element.hasAttribute('data-above-lightbox')) continue
         if (!backgrounds.has(element)) backgrounds.set(element, {
             hidden: element.getAttribute('aria-hidden'), inert: element.hasAttribute('inert'),
         })
@@ -39,6 +41,7 @@ export function registerLightboxLayer(dialog) {
             body: Object.fromEntries(keys.map(key => [key, document.body.style[key]])),
             root: Object.fromEntries(keys.map(key => [key, root.style[key]])),
             scroll: { left: window.scrollX, top: window.scrollY },
+            width: window.innerWidth,
             hadLock: root.hasAttribute('data-lightbox-scroll-lock'),
             restoreFocus,
         }
@@ -73,7 +76,11 @@ export function registerLightboxLayer(dialog) {
         if (!pageState.hadLock) document.documentElement.removeAttribute('data-lightbox-scroll-lock')
         pageState.restoreFocus?.focus?.({ preventScroll: true })
         const { left, top } = pageState.scroll
-        if (window.scrollX !== left || window.scrollY !== top) window.scrollTo({ left, top, behavior: 'instant' })
+        const trigger = pageState.restoreFocus
+        // Turning the phone moves every photo, so the old offset is another place.
+        if (window.innerWidth !== pageState.width && trigger?.isConnected && trigger !== document.body) {
+            trigger.scrollIntoView({ block: 'center', behavior: 'instant' })
+        } else if (window.scrollX !== left || window.scrollY !== top) window.scrollTo({ left, top, behavior: 'instant' })
         pageState = null
     }
 }

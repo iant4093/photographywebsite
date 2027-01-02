@@ -6,7 +6,6 @@ const media = vi.hoisted(() => ({
     albumCoverPreviewSrcSet: vi.fn(),
 }))
 
-vi.mock('react-blurhash', () => ({ Blurhash: () => <div /> }))
 vi.mock('../utils/mediaUrls', () => ({
     albumCoverPreviewSrcSet: media.albumCoverPreviewSrcSet,
     albumCoverUrl: (album) => album.coverThumbnailUrl || album.coverImageUrl || '',

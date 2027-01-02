@@ -10,8 +10,9 @@ import boto3
 
 INDEX_KEY = {"albumId": "__SYSTEM__", "mediaId": "original-index-v1"}
 MAX_SNAPSHOT_BYTES = 100 * 1024 * 1024
-UNMATCHED_RETRY_SECONDS = 86400
+UNMATCHED_RETRY_SECONDS = 7 * 86400
 FAILURE_RETRY_SECONDS = 900
+MAX_FAILURE_RETRY_SECONDS = 86400
 _snapshot_cache = {"key": None, "value": None}
 
 
@@ -71,7 +72,7 @@ def image_revision(image):
 
 
 def retry_due(image, record, generation, now):
-    """Negative matches are checked daily forever, or sooner on changed inputs.
+    """Negative matches are checked weekly forever, or at once on changed inputs.
 
     Failures have a bounded cooldown even if an SQS redelivery or another index
     generation arrives. A successful comparison clears that failure history.
@@ -91,7 +92,7 @@ def retry_due(image, record, generation, now):
 
 def failure_retry(previous, now):
     count = min(max(int(previous.get("failureCount", 0)), 0) + 1, 8)
-    return count, now + min(UNMATCHED_RETRY_SECONDS, FAILURE_RETRY_SECONDS * 2 ** (count - 1))
+    return count, now + min(MAX_FAILURE_RETRY_SECONDS, FAILURE_RETRY_SECONDS * 2 ** (count - 1))
 
 
 def needs_work(image, record, candidates, generation, now=None):

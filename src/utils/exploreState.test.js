@@ -4,7 +4,6 @@ import {
     cachedExploreRequest,
     clearExploreClientState,
     readExploreBrowseState,
-    saveExploreBrowseScroll,
     writeExploreBrowseState,
 } from './exploreState'
 
@@ -101,16 +100,14 @@ describe('Explore state', () => {
             items: [{ id: 'media-2', mediaId: 'media-2', previewSrcSet: [], exif: {} }],
         })
         expect(readExploreBrowseState('time:afternoon').items[0].palette).toBeUndefined()
-        expect(() => saveExploreBrowseScroll('time:afternoon', -1)).not.toThrow()
     })
 
-    it('uses five-minute freshness, thirty-minute expiry, and does not refresh data age on scroll', () => {
+    it('uses five-minute freshness, thirty-minute expiry, and keeps the saved scroll position', () => {
         vi.useFakeTimers()
         vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
-        writeExploreBrowseState('season:winter', { items: [photo()], nextCursor: null, seed: '', scrollY: 0 })
+        writeExploreBrowseState('season:winter', { items: [photo()], nextCursor: null, seed: '', scrollY: 900 })
 
         vi.setSystemTime(new Date('2026-01-01T00:06:00Z'))
-        saveExploreBrowseScroll('season:winter', 900)
         expect(readExploreBrowseState('season:winter')).toMatchObject({ stale: true, scrollY: 900 })
 
         vi.setSystemTime(new Date('2026-01-01T00:31:00Z'))

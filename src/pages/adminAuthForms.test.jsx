@@ -40,10 +40,6 @@ vi.mock('@marsidev/react-turnstile', async () => {
     },
   }
 })
-vi.mock('framer-motion', () => ({ motion: { div: ({ children, ...props }) => {
-  const { variants: _variants, initial: _initial, animate: _animate, exit: _exit, ...domProps } = props
-  return <div {...domProps}>{children}</div>
-} } }))
 
 import Contact from './Contact'
 import Login from './Login'

@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import './Explore.css'
+import './ExploreShared.css'
 import './Apps.css'
 
 const randomEndpoint = 'https://photos-api.iantruongphotography.com/v1/photos/random'
@@ -80,6 +80,11 @@ export default function PhotoApi() {
                     <p>Use <code>imageUrl</code> to download the selected file. Each photo includes <code>id</code>, <code>albumSlug</code>, <code>albumUrl</code>, <code>width</code>, <code>height</code>, and <code>bytes</code>. <code>width</code>, <code>height</code>, and <code>bytes</code> describe the file at the requested size. <code>id</code> stays the same at every size. <code>featured</code> describes the selected photo, and <code>fallbackUsed</code> tells you whether an album request fell back to all its eligible photos.</p>
                     <p><code>/v1/photos/random</code> returns one photo object and draws again on every request, so a photo can repeat. <code>/v1/photos</code> returns <code>{`{ items, fallbackUsed, nextCursor }`}</code> with up to 200 photo objects per page. Pass <code>nextCursor</code> as <code>cursor</code> until it is <code>null</code>.</p>
                     <p>Use <code>bytes</code> to check the size first and reuse the downloaded file when you need the same photo again.</p>
+                </section>
+
+                <section className="mt-10" aria-labelledby="photo-api-use">
+                    <h2 id="photo-api-use" className="font-serif text-3xl text-charcoal">Use the photos</h2>
+                    <p>The API includes only photos from public albums. Personal use needs no credit. Commercial use needs clear credit, such as “Photo: Ian Truong.” See <Link to="/terms">Terms &amp; Photo Use</Link>.</p>
                 </section>
 
                 <section className="mt-10" aria-labelledby="photo-api-errors">

@@ -122,6 +122,48 @@ test('a busy publication never starts work and failed work releases only its own
     assert.equal(calls, 2)
 })
 
+test('a busy album is waited out once, and the lease runs from the moment it was taken', async () => {
+    const { withMediaLease } = await import('./media-lease.mjs')
+    const busy = () => Object.assign(new Error('busy'), { name: 'ConditionalCheckFailedException' })
+    const later = Math.floor(Date.now() / 1000) + 600
+    const reads = [{ status: 'active', mediaLeaseUntil: later }, { status: 'active', mediaLeaseUntil: later }, { status: 'active' }]
+    const writes = [], pauses = []
+    const client = { send: async command => {
+        if (command.constructor.name === 'GetCommand') return { Item: reads.shift() }
+        writes.push(command.input)
+        if (writes.length === 1) throw busy()
+        return {}
+    } }
+    let runs = 0
+    await withMediaLease(client, 'albums', 'album', async () => { runs++ }, async ms => { pauses.push(ms) })
+    assert.equal(runs, 1)
+    assert.equal(reads.length, 0)
+    assert.equal(pauses.length, 3)
+    assert.ok(pauses.every(ms => ms >= 500 && ms <= 1500))
+    // One refused write, one accepted, one release.
+    assert.equal(writes.length, 3)
+    assert.ok(writes[1].ExpressionAttributeValues[':until'] >= writes[0].ExpressionAttributeValues[':until'])
+})
+
+test('waiting for an album ends at the limit, and never starts for a missing or closing album', async () => {
+    const { withMediaLease } = await import('./media-lease.mjs')
+    const busy = Object.assign(new Error('busy'), { name: 'ConditionalCheckFailedException' })
+    for (const [album, remaining] of [[undefined, 120000], [{ status: 'deleting' }, 120000], [{ status: 'active', mediaLeaseUntil: 9999999999 }, 20000]]) {
+        let reads = 0, ran = false
+        const client = { send: async command => {
+            if (command.constructor.name !== 'GetCommand') throw busy
+            reads++
+            return { Item: album }
+        } }
+        await withWorkerBudget({ getRemainingTimeInMillis: () => remaining }, () => assert.rejects(
+            withMediaLease(client, 'albums', 'album', async () => { ran = true }, async () => assert.fail('waited')),
+            error => error === busy,
+        ))
+        assert.equal(reads, 1)
+        assert.equal(ran, false)
+    }
+})
+
 test('actual preview decoding cannot recreate files or metadata after deletion', async t => {
     const { default: sharp } = await import('sharp')
     const { S3Client } = await import('@aws-sdk/client-s3')

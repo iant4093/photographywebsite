@@ -1,6 +1,6 @@
 import os
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 from test_support import response_body
 
@@ -394,6 +394,74 @@ class ExploreApiTests(unittest.TestCase):
         self.assertEqual(query.call_args.kwargs["seed"], "0123456789abcdef")
         preview_table.scan.assert_not_called()
 
+    def test_albums_read_for_the_page_are_not_read_again_for_the_hint(self):
+        reference = {
+            "albumId": facet_partition("color", "blue"), "mediaId": index_sort_key(ALBUM_ID, MEDIA_ID),
+            "recordType": INDEX_RECORD_TYPE, "indexVersion": INDEX_VERSION,
+            "sourceAlbumId": ALBUM_ID, "sourceMediaId": MEDIA_ID,
+        }
+        with patch.object(get_public_album, "_explore_index_ready", return_value=True), patch.object(
+            get_public_album, "original_comparisons_enabled", return_value=True
+        ), patch.object(get_public_album, "original_comparison_hint", return_value={"status": "unresolved"}), patch.object(
+            get_public_album, "_index_query_page", return_value={"Items": [reference]}
+        ), patch.object(
+            get_public_album, "_batch_preview_metadata", return_value={(ALBUM_ID, MEDIA_ID): metadata()}
+        ), patch.object(get_public_album, "_batch_albums", return_value={ALBUM_ID: album()}) as albums:
+            body = response_body(get_public_album._explore_response({
+                "queryStringParameters": {"mode": "color", "value": "blue", "limit": "1", "seed": "0123456789abcdef"},
+            }))
+        albums.assert_called_once()
+        self.assertIn("before", body["items"][0])
+
+    def _indexed_pages(self, stale, limit=24, total=300):
+        """Read one Explore filter to its end over an index where some entries are stale."""
+        keys = [f"{index:016x}#photo-{index}" for index in range(total)]
+
+        def query(partition, *, seed, phase, after, limit):
+            keep = [key for key in keys if (key >= seed) == (phase == 0) and (not after or key > after)]
+            return {
+                "Items": [{"mediaId": key, "recordType": INDEX_RECORD_TYPE, "indexVersion": INDEX_VERSION,
+                           "sourceAlbumId": ALBUM_ID, "sourceMediaId": key} for key in keep[:limit]],
+                **({"LastEvaluatedKey": {"mediaId": keep[limit - 1]}} if len(keep) > limit else {}),
+            }
+
+        pages, cursor = [], None
+        with patch.object(get_public_album, "_index_query_page", side_effect=query) as reads, patch.object(
+            get_public_album, "_batch_preview_metadata",
+            side_effect=lambda references: {(ALBUM_ID, item["sourceMediaId"]): item["sourceMediaId"] for item in references},
+        ), patch.object(get_public_album, "_batch_albums", return_value={ALBUM_ID: album()}), patch.object(
+            get_public_album, "_explore_item", side_effect=lambda key, _album: None if key in stale(keys) else {"mediaId": key}
+        ), patch.object(get_public_album, "decode_cursor", side_effect=lambda value, _scope: value), patch.object(
+            get_public_album, "encode_cursor", side_effect=lambda value, _scope: value
+        ), patch.object(get_public_album, "EXPLORE_INDEX_CURSOR_PATTERN", Mock(fullmatch=Mock(return_value=True))):
+            while True:
+                before = reads.call_count
+                page = get_public_album._indexed_media_payload(
+                    "color", "blue", limit, cursor, None if cursor else f"{100:016x}",
+                )
+                pages.append((page["items"], reads.call_count - before, [call.kwargs["limit"] for call in reads.call_args_list[before:]]))
+                cursor = page["nextCursor"]
+                if not cursor:
+                    return keys, pages
+
+    def test_a_page_reads_a_few_spare_entries_and_covers_everything_once(self):
+        keys, pages = self._indexed_pages(lambda _keys: set())
+        self.assertEqual((len(pages[0][0]), pages[0][1], pages[0][2]), (24, 1, [32]))
+        shown = [item["mediaId"] for items, _reads, _limits in pages for item in items]
+        self.assertEqual(shown, keys[100:] + keys[:100])
+
+    def test_stale_entries_take_another_read_and_three_reads_at_most(self):
+        # Ten stale entries in the first batch leave the page short; one more read fills it.
+        keys, pages = self._indexed_pages(lambda keys: set(keys[100:110]))
+        self.assertEqual((len(pages[0][0]), pages[0][1]), (24, 2))
+        shown = [item["mediaId"] for items, _reads, _limits in pages for item in items]
+        self.assertEqual(shown, keys[110:] + keys[:100])
+        # A long stale run ends after three reads, with a cursor to go on from.
+        keys, pages = self._indexed_pages(lambda keys: set(keys[100:220]))
+        self.assertEqual((pages[0][0], pages[0][1]), ([], 3))
+        shown = [item["mediaId"] for items, _reads, _limits in pages for item in items]
+        self.assertEqual(shown, keys[220:] + keys[:100])
+
     def test_materialized_exposure_options_never_scan_the_archive(self):
         counts = {
             facet_partition("exposure", "aperture:wide"): 4,
@@ -422,7 +490,7 @@ class ExploreApiTests(unittest.TestCase):
         self.assertEqual(aperture["options"][0], {"id": "wide", "photos": 4})
         self.assertEqual(body["initialPage"]["total"], 4)
         page.assert_called_once_with(
-            "exposure", "aperture:wide", get_public_album.EXPLORE_DEFAULT_LIMIT, total=4
+            "exposure", "aperture:wide", get_public_album.EXPLORE_DEFAULT_LIMIT, total=4, seen_albums=ANY
         )
         archive.assert_not_called()
 
@@ -483,7 +551,7 @@ class ExploreApiTests(unittest.TestCase):
         self.assertEqual(body["items"][0], {"id": "dawn", "photos": 0})
         self.assertEqual(body["initialPage"]["value"], "morning")
         self.assertEqual(body["initialPage"]["seed"], "0123456789abcdef")
-        page.assert_called_once_with("time", "morning", get_public_album.EXPLORE_DEFAULT_LIMIT)
+        page.assert_called_once_with("time", "morning", get_public_album.EXPLORE_DEFAULT_LIMIT, seen_albums=ANY)
 
     def test_temporal_results_use_the_sparse_index_and_expose_only_coarse_buckets(self):
         reference = {
@@ -543,7 +611,7 @@ class ExploreApiTests(unittest.TestCase):
         self.assertEqual(body["items"], [{"id": "blue", "photos": 4}])
         self.assertEqual(body["initialPage"]["value"], "blue")
         self.assertEqual(body["initialPage"]["items"][0]["mediaId"], MEDIA_ID)
-        page.assert_called_once_with("color", "blue", get_public_album.EXPLORE_DEFAULT_LIMIT)
+        page.assert_called_once_with("color", "blue", get_public_album.EXPLORE_DEFAULT_LIMIT, seen_albums=ANY)
         self.assertIn("s-maxage=3600", response["headers"]["Cache-Control"])
 
     def test_materialized_count_uses_a_true_low_level_dynamodb_client(self):

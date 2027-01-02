@@ -1,6 +1,5 @@
 """Durable cleanup receipts and coalesced continuations on the existing queue."""
 import json
-import os
 from work_queue import queue_url as work_queue_url
 import time
 

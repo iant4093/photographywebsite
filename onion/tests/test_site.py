@@ -9,7 +9,7 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 from unittest import mock
@@ -111,6 +111,27 @@ class CopyTest(SiteCase):
         self.normal.refuse_albums = True
         self.assertEqual(sync.run(), 1)
         self.assertIn("Prague", self.page("/"))
+        # After a few refusals in a row it stops asking until the next run.
+        asked = [path for path in self.normal.requests if path.startswith("/api/public/albums/")]
+        self.assertEqual(len(asked) - 8, sync.FAILED_ALBUMS)
+
+    def test_an_album_made_private_goes_even_when_another_album_fails(self):
+        sync.run()
+        catalog = store.read_json("catalog.json", {})
+        for record in catalog["albums"].values():
+            record["checked"] = "2020-01-01T00:00:00Z"
+        store.write_json("catalog.json", catalog)
+        self.normal.hidden.add("Prague 2026")
+        self.normal.refuse_albums = True
+        self.assertEqual(sync.run(), 1)
+        self.assertIn("could not be read", store.read_json("sync.json", {})["problem"])
+        self.assertFalse((self.data / "current" / "www" / "album" / "prague-2026").exists())
+        self.assertNotIn("Prague", self.page("/"))
+        self.assertIn("Smith Rock", self.page("/"))
+        # Nothing of the album that stayed was lost, and the next good run is clean.
+        self.normal.refuse_albums = False
+        self.assertEqual(sync.run(), 0)
+        self.assertEqual(store.read_json("sync.json", {})["problem"], "")
 
     def test_requests_are_paced(self):
         waits = []
@@ -127,6 +148,40 @@ class CopyTest(SiteCase):
         sync.run()
         self.assertFalse([path for path in self.normal.requests if "/media/albums/" in path or "/previews/" in path])
 
+    def test_a_video_in_one_file_is_downloaded_once(self):
+        sync.run()
+        pieces = [path for path in self.normal.requests if path.endswith("clip_720p.ts")]
+        self.assertEqual(len(pieces), 3)
+        self.assertEqual(len(set(pieces)), 3)
+
+    def test_a_video_whose_files_have_spaces_in_their_names_is_copied(self):
+        plain = fixture.video_files()
+        spaced = {name.replace("clip_", "clip one_"): body.replace(b"clip_", b"clip one_") if name.endswith(".m3u8") else body
+                  for name, body in plain.items()}
+        with mock.patch.object(fixture, "video_files", lambda: spaced):
+            sync.run()
+            self.assertTrue(any("clip%20one_720p.ts" in path for path in self.normal.requests))
+            self.assertFalse([record for record in self.files().values() if "failed" in record])
+            self.normal.requests.clear()
+            sync.run()
+        self.assertFalse([path for path in self.normal.requests if "/media/albums/" in path])
+
+    def test_a_video_that_was_not_ready_is_tried_again_within_the_hour(self):
+        sync.run()
+        files = self.files()
+        plan = sync.wanted_files(store.read_json("catalog.json", {}))
+        size = next(key for key, _address, _kind, how in plan if how == 720)
+        del files[size]
+        with mock.patch.dict(fixture.video_files()):
+            del fixture.video_files()["clip.m3u8"]
+            sync.copy_files(Source(), plan, files)
+        self.assertTrue(files[size]["waiting"])
+        # Anything that failed after its download still waits a day.
+        for record, minutes, tried in (({"waiting": True}, 30, False), ({"waiting": True}, 90, True), ({}, 90, False)):
+            files[size] = {**record, "failed": (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()}
+            sync.copy_files(Source(), plan, files)
+            self.assertEqual("file" in files[size], tried)
+
 
 class LimitTest(SiteCase):
     full_quality = 0
@@ -137,6 +192,26 @@ class LimitTest(SiteCase):
         page = self.page("/album/smith-rock")
         self.assertNotIn("/zip/", page)
         self.assertIn("from the normal site", self.page(f"/album/smith-rock/{fixture.identifier('Smith Rock-4')}"))
+
+    def test_an_album_still_being_prepared_waits_for_its_web_sizes(self):
+        photos, films = "Autumn in the Gorge", "Coast road"
+        self.normal.converting = {photos, films}
+        self.assertEqual(sync.run(), 0)
+        original = f"/media/albums/{fixture.album_id(photos)}/original/"
+        copied = {path for path in self.normal.requests if path.startswith(original)}
+        images = next(images for summary, images in self.normal.albums("photo") if summary["title"] == photos)
+        narrow = [image["url"].removeprefix(self.normal.address) for image in images if image["width"] < 1920]
+        self.assertEqual(copied, set(narrow))  # Too small to ever get web sizes.
+        check.run()
+        # Nothing in the album list changes when they are ready.
+        self.normal.converting = set()
+        self.normal.requests.clear()
+        self.assertEqual(sync.run(), 0)
+        for path in (f"/media/previews/{fixture.album_id(photos)}/", f"/media/albums/{fixture.album_id(films)}/0/clip.m3u8"):
+            self.assertTrue([request for request in self.normal.requests if request.startswith(path)], path)
+        self.normal.requests.clear()
+        sync.run()
+        self.assertFalse([path for path in self.normal.requests if path.startswith("/api/public/albums/")])
 
     def test_copying_stops_at_the_monthly_limit(self):
         with mock.patch.object(config, "WEB_COPY_LIMIT", 300_000):
@@ -247,6 +322,14 @@ class WebTest(SiteCase):
         self.assertIn("<strong>2</strong> albums", self.get("/search?type=video&part=1").read().decode())
         nasty = self.get("/search?q=%3Cscript%3Ealert(1)%3C/script%3E&sort=nonsense").read().decode()
         self.assertNotIn("<script>alert", nasty)
+        with mock.patch.object(config, "PAGE_SIZE", 3):
+            pages = [self.get(f"/search?sort=title&page={page}&part=1").read().decode() for page in (1, 2, 3, 99)]
+            self.assertEqual([page.count("album-card ") for page in pages], [3, 3, 2, 2])
+            self.assertEqual(len(set(re.findall(r'href="(/(?:album|video)/[^"]+)"', "".join(pages)))), 8)
+            self.assertIn('href="/search?sort=title&amp;page=2#results" rel="next"', pages[0])
+            self.assertIn('href="/search?sort=title#results" rel="prev"', pages[1])
+            self.assertIn("<strong>8</strong> albums", pages[2])
+            self.assertEqual(self.get("/search?page=%E0").status, 200)
         titles = re.findall(r"<strong>(.*?)</strong>", self.get("/search?sort=title&part=1").read().decode())
         self.assertEqual(titles, sorted(titles))
 

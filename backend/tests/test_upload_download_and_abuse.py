@@ -1,4 +1,3 @@
-import io
 import json
 import os
 import unittest
@@ -259,6 +258,7 @@ class AbuseProtectionTests(unittest.TestCase):
         html_body = send.call_args.args[2]
         self.assertNotIn("<script>", html_body)
         self.assertIn("&lt;script&gt;", html_body)
+        self.assertEqual(send.call_args.kwargs["reply_to"], "user@example.com")
 
     def test_shared_album_requires_turnstile_before_database_lookup(self):
         event = {

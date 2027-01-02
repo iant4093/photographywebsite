@@ -102,6 +102,19 @@ export async function uploadFileToS3(presignedUrl, file, requiredHeaders = {}, o
     throw new ApiError('The upload could not be completed. Please try again.', { code: 'UPLOAD_FAILED' })
 }
 
+// A browser sends six requests at a time to one address and holds the rest,
+// which would then look stalled. Parts of all videos share these places.
+let freePlaces = 6
+const waitingParts = []
+async function takePlace() {
+    if (freePlaces > 0) freePlaces -= 1
+    else await new Promise(resolve => waitingParts.push(resolve))
+}
+function leavePlace() {
+    if (waitingParts.length) waitingParts.shift()()
+    else freePlaces += 1
+}
+
 // Large videos upload as numbered parts, several at a time. A failed part is
 // retried on its own, and `multipart.done` survives a failed run so pressing
 // retry only sends the parts that never arrived. The server re-checks every
@@ -182,8 +195,10 @@ export async function uploadMultipartToS3(file, multipart, {
     async function worker() {
         while (!failure && next < queue.length) {
             const number = queue[next++]
-            try { await uploadPart(number) }
+            await takePlace()
+            try { if (!failure) await uploadPart(number) }
             catch (error) { failure ||= error }
+            finally { leavePlace() }
         }
     }
     await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker))

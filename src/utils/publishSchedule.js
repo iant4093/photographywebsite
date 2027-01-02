@@ -11,6 +11,13 @@ export function localDateTimeValue(date) {
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+/** The field's earliest time. The browser counts its steps from here, so it sits on one. */
+export function earliestPublishValue(now = new Date()) {
+    const date = new Date(now)
+    date.setMinutes(Math.floor(date.getMinutes() / PUBLISH_CHECK_MINUTES) * PUBLISH_CHECK_MINUTES)
+    return localDateTimeValue(date)
+}
+
 /** The next quarter hour at least an hour away: a sensible starting value. */
 export function defaultPublishValue(now = new Date()) {
     const date = new Date(now.getTime() + 60 * 60 * 1000)

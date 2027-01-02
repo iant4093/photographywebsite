@@ -1,7 +1,6 @@
 import json
 import os
 import unittest
-from copy import deepcopy
 from decimal import Decimal
 from unittest.mock import Mock, patch
 
@@ -314,6 +313,28 @@ class AddImagesBranchTests(unittest.TestCase):
         self.table.get_item.return_value = {"Item": album(type="video")}
         response = self._call({"images": [{"rawKey": f"albums/{ALBUM_ID}/original/movie.mp4"}]})
         self.assertEqual(response["statusCode"], 200)
+
+    def test_an_emptied_album_takes_its_cover_from_the_next_upload(self):
+        upload = {"rawKey": RAW_KEY_2, "thumbKey": THUMB_KEY_2, "blurhash": "new"}
+        emptied = {"images": [], "imageCount": 0, "coverImageUrl": "", "coverThumbKey": "", "coverBlurhash": ""}
+        for kind, cover in (("photo", RAW_KEY_2), ("video", THUMB_KEY_2)):
+            with self.subTest(kind=kind):
+                self.table.reset_mock()
+                self.table.get_item.return_value = {"Item": album(type=kind, **emptied)}
+                response = self._call({"images": [upload]})
+                saved = self.table.update_item.call_args.kwargs
+                self.assertIn("coverImageUrl = :coverImageUrl", saved["UpdateExpression"])
+                values = saved["ExpressionAttributeValues"]
+                self.assertEqual(
+                    (values[":coverImageUrl"], values[":coverThumbKey"], values[":coverBlurhash"]),
+                    (cover, THUMB_KEY_2, "new"),
+                )
+                self.assertTrue(response_body(response)["album"]["coverImageUrl"])
+        # An album that has a cover keeps it.
+        self.table.reset_mock()
+        self.table.get_item.return_value = {"Item": album()}
+        self._call({"images": [upload]})
+        self.assertNotIn("cover", self.table.update_item.call_args.kwargs["UpdateExpression"])
 
     def test_drive_failure_maximum_and_unexpected_paths(self):
         existing = [{"rawKey": f"albums/{ALBUM_ID}/original/{index}.jpg"} for index in range(500)]

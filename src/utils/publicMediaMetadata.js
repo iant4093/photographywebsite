@@ -1,6 +1,8 @@
 import { cdnBase, cdnUrl, PREVIEW_VERSION, PREVIEW_WIDTHS, HERO_PUBLISHED_EVENT } from './mediaUrls'
 
 const HERO_VERSION_PATTERN = /^[a-f0-9]{32}$/
+// A page left open still notices a new cover. Returning to the tab checks at once.
+const HERO_CHECK_MS = 5 * 60_000
 
 export function normalizeHeroManifest(value, heroType = 'photo') {
     if (!['photo', 'video'].includes(heroType)) return null
@@ -107,7 +109,7 @@ export function observeHeroRefresh(element, heroType, refresh, signal) {
     const onPublished = ({ detail }) => {
         if (detail?.heroType === heroType) void refresh()
     }
-    const timer = setInterval(refreshNearby, 15_000)
+    const timer = setInterval(refreshNearby, HERO_CHECK_MS)
     window.addEventListener('focus', refreshNearby)
     window.addEventListener('pageshow', refreshNearby)
     window.addEventListener(HERO_PUBLISHED_EVENT, onPublished)

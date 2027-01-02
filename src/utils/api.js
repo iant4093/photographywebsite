@@ -1,4 +1,5 @@
 import { isSafeCursor, mergeUniqueById, normalizePage } from './apiResponse'
+import { combineSignals } from './combineSignals'
 import { annotateMediaExpiry } from './mediaUrls'
 
 // Production uses the single CloudFront front door. An explicit absolute URL
@@ -68,23 +69,6 @@ function userMessageForStatus(status, fallback) {
     if (status === 413) return 'The request is too large.'
     if (status === 429) return 'Too many requests. Please wait and try again.'
     return 'The service is temporarily unavailable. Please try again.'
-}
-
-function combineSignals(...signals) {
-    const activeSignals = signals.filter(Boolean)
-    const controller = new AbortController()
-    const abort = () => controller.abort()
-    for (const signal of activeSignals) {
-        if (signal.aborted) {
-            controller.abort()
-            break
-        }
-        signal.addEventListener('abort', abort, { once: true })
-    }
-    return {
-        signal: controller.signal,
-        dispose: () => activeSignals.forEach(signal => signal.removeEventListener('abort', abort)),
-    }
 }
 
 export function wait(delayMs, signal) {

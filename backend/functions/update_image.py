@@ -13,7 +13,7 @@ from media_mutation import album_lease, enabled as mutation_protocol_enabled, Me
 from audit_helpers import actor_context, emit_audit_event
 from album_media_store import deactivate_album_media, update_album_media, mutation_expression, finish_media_sync
 from auth_helpers import require_admin
-from cache_invalidation import request_public_api_invalidation, invalidate_album_media
+from cache_invalidation import request_public_api_invalidation
 from deletion_helpers import DeletionTooLargeError, delete_keys_all_versions, preflight_deletion
 from dynamodb_helpers import AlbumManifestTooLarge, ensure_album_item_budget, estimated_item_bytes
 from media_access import media_id_for_key, serialize_images, tag_keys_visibility, validate_album_media_key
@@ -143,7 +143,9 @@ def handler(event, context):
             values = {}
             old_thumb = images[target_index].get("thumbKey", "")
             obsolete_thumb = ""
-            is_cover = album.get("coverImageUrl") == raw_key
+            # A video album's saved cover is a video's poster, its thumbnail.
+            is_poster_cover = bool(old_thumb) and album.get("coverImageUrl") == old_thumb
+            is_cover = is_poster_cover or album.get("coverImageUrl") == raw_key
             if "thumbKey" in body:
                 thumb_key = require_string(body.get("thumbKey"), "thumbKey", maximum=1024)
                 thumb_key = validate_album_media_key(thumb_key, album=album)
@@ -151,6 +153,8 @@ def handler(event, context):
                 values[":thumbKey"] = thumb_key
                 if is_cover:
                     update_parts.append("coverThumbKey = :thumbKey")
+                if is_poster_cover:
+                    update_parts.append("coverImageUrl = :thumbKey")
                 if old_thumb and old_thumb != thumb_key:
                     referenced_elsewhere = any(
                         index != target_index
@@ -248,7 +252,8 @@ def handler(event, context):
                 if not synchronized:
                     enqueue_album_work(album_id, "album-media-sync")
                 if not _finish_thumbnail_cleanup({**album, "images": updated_images,
-                    **({"coverThumbKey": values[":thumbKey"]} if is_cover and ":thumbKey" in values else {})}):
+                    **({"coverThumbKey": values[":thumbKey"]} if is_cover and ":thumbKey" in values else {}),
+                    **({"coverImageUrl": values[":thumbKey"]} if is_poster_cover and ":thumbKey" in values else {})}):
                     return json_response(202, {"pending": True, "retryAfter": 15})
             # A replaced thumbnail is shown immediately, so the refreshed item
             # carries the album cookies when protected media uses the CDN.

@@ -55,15 +55,22 @@ class AccountContinuationBoundariesTests(unittest.TestCase):
         self.assertEqual(self.queue.return_value.send_message.call_count, sends)
         self.assertNotIn('emailOperation', self.table.get_item(Key=ownership_guard.key(SUB))['Item'])
 
-    def test_explicit_same_request_preserves_age_and_expired_request_stays_terminal(self):
+    def test_explicit_same_request_preserves_age_and_starts_over_after_a_day(self):
         client, clock = self.email_fixture(); self.reject(client)
         clock.return_value = 2000
         self.reject(client)
         self.assertEqual(self.receipt()['continuationStartedAt'], 1000)
+        # Still taken a day later: refused again, with a new clock.
         clock.return_value = 91000
-        with self.assertRaises(user_email_update.MediaMutationBusy): self.update(client)
-        self.assertEqual(self.receipt()['phase'], 'rejected')
-        self.assertEqual(client.admin_update_user_attributes.call_count, 2)
+        self.reject(client)
+        self.assertEqual(self.receipt()['continuationStartedAt'], 91000)
+        self.assertEqual(client.admin_update_user_attributes.call_count, 3)
+        # The address is free by now.
+        clock.return_value = 200000
+        client.admin_update_user_attributes.side_effect = None
+        self.update(client)
+        self.assertEqual(self.receipt()['phase'], 'complete')
+        self.assertEqual(client.admin_update_user_attributes.call_count, 4)
         self.assertNotIn('emailOperation', self.table.get_item(Key=ownership_guard.key(SUB))['Item'])
 
     def test_old_rejected_receipt_is_scrubbed_without_repeating_provider_intent(self):

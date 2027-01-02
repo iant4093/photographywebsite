@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { parseHlsVariants, qualityLabel, qualityOptions } from '../utils/hlsSource'
-import { mediaDisplayUrl, mediaHlsUrl, mediaThumbnailUrl } from '../utils/mediaUrls'
+import { mediaDisplayUrl, mediaExpiresAt, mediaHlsUrl, mediaThumbnailUrl } from '../utils/mediaUrls'
 import VideoControls from './VideoControls'
 import './DisclosureMotion.css'
 
@@ -25,6 +25,9 @@ function CaptionTrack({ text, language, onError }) {
 export default function VideoPlayer({ videoInfo, autoplay = true, controls = true, onMediaError }) {
     const videoRef = useRef(null)
     const playerRef = useRef(null)
+    // Renewed links give this callback a new identity. That must not restart the video.
+    const onMediaErrorRef = useRef(onMediaError)
+    useEffect(() => { onMediaErrorRef.current = onMediaError }, [onMediaError])
     const [failedHlsUrl, setFailedHlsUrl] = useState('')
     const [captionError, setCaptionError] = useState(null)
     // { source, options, value, playing, select } for the current stream.
@@ -36,6 +39,20 @@ export default function VideoPlayer({ videoInfo, autoplay = true, controls = tru
     const hlsUrl = mediaHlsUrl(videoInfo)
     const hlsFailed = Boolean(hlsUrl && failedHlsUrl === hlsUrl)
     const useHls = Boolean(hlsUrl && !hlsFailed)
+    // A protected video asked for after its access ran out is refused. Renewed
+    // access keeps the same address, so start the video again when it arrives.
+    const expiresAt = mediaExpiresAt(videoInfo)
+    const expiresAtRef = useRef(expiresAt)
+    useEffect(() => { expiresAtRef.current = expiresAt }, [expiresAt])
+    const [refused, setRefused] = useState(null)
+    const [restarts, setRestarts] = useState(0)
+    if (refused && (refused.source !== rawUrl || expiresAt > refused.expiresAt)) {
+        setRefused(null)
+        if (refused.source === rawUrl) {
+            setFailedHlsUrl('')
+            setRestarts(restarts + 1)
+        }
+    }
 
     useEffect(() => {
         const video = videoRef.current
@@ -52,11 +69,17 @@ export default function VideoPlayer({ videoInfo, autoplay = true, controls = tru
             if (!rawUrl || disposed) return
             setFailedHlsUrl(hlsUrl)
         }
+        let accessEnd = null
         const reportRawError = () => {
-            if (!disposed) onMediaError?.()
+            if (disposed) return
+            // Access ends on the server's clock, and this device's may run behind.
+            if (accessEnd && Date.now() >= accessEnd - 30_000) setRefused({ source: rawUrl, expiresAt: accessEnd })
+            onMediaErrorRef.current?.()
         }
 
         if (!useHls) {
+            // Renewal can land between this request and its refusal.
+            accessEnd = expiresAtRef.current
             video.src = rawUrl
             video.addEventListener('error', reportRawError)
             video.load()
@@ -93,15 +116,21 @@ export default function VideoPlayer({ videoInfo, autoplay = true, controls = tru
                 const options = qualityOptions(variants.map(variant => ({ ...variant, value: variant.url })))
                 const select = (value) => {
                     if (disposed) return
-                    const resume = !video.paused
-                    const time = video.currentTime
-                    restoreTime = () => {
-                        video.removeEventListener('loadedmetadata', restoreTime)
-                        restoreTime = null
-                        try { video.currentTime = time } catch { /* unseekable until data arrives */ }
-                        if (resume) video.play().catch(() => {})
+                    // A second pick before the first has loaded keeps the first one's moment.
+                    if (!restoreTime) {
+                        const resume = !video.paused
+                        // After the end, playing starts over; the last moment would only end again.
+                        const time = video.ended ? 0 : video.currentTime
+                        const rate = video.playbackRate
+                        restoreTime = () => {
+                            video.removeEventListener('loadedmetadata', restoreTime)
+                            restoreTime = null
+                            try { video.currentTime = time } catch { /* unseekable until data arrives */ }
+                            video.playbackRate = rate
+                            if (resume) video.play().catch(() => {})
+                        }
+                        video.addEventListener('loadedmetadata', restoreTime)
                     }
-                    video.addEventListener('loadedmetadata', restoreTime)
                     video.src = value === 'auto' ? hlsUrl : value
                     publish(options, select, value)
                 }
@@ -164,7 +193,7 @@ export default function VideoPlayer({ videoInfo, autoplay = true, controls = tru
             video.removeAttribute('src')
             video.load()
         }
-    }, [autoplay, hlsUrl, onMediaError, rawUrl, useHls])
+    }, [autoplay, hlsUrl, rawUrl, restarts, useHls])
 
     return (
         <div ref={playerRef} className="site-video-player">

@@ -7,19 +7,23 @@ import shutil
 import subprocess
 import tempfile
 import time
-import urllib.parse
 import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import appdata, build, config, media, store
 from .naming import VIDEO_HEIGHTS, photo_sizes, stored_key
-from .source import CopyLimit, NotFound, Source, SourceError, media_address
+from .source import CopyLimit, NotFound, Source, SourceError, joined_address, media_address
 
 logger = logging.getLogger("onion.sync")
 
 EXPLORE_PAGES = 5  # 48 photos each, for every color, time of day and season
 RETRY_HOURS = 24
+FAILED_ALBUMS = 5  # After this many in a row the site is having trouble. Ask for the rest next time.
+
+
+class NotReady(Exception):
+    """The normal site has not finished converting this video. Nothing was downloaded yet."""
 
 
 def _older_than(stamp, hours):
@@ -29,22 +33,47 @@ def _older_than(stamp, hours):
         return True
 
 
+def _converting(image):
+    """A new photo whose web sizes the normal site is still making. Photos narrower than the largest never get any."""
+    return not image.get("previewSrcSet") and (image.get("width") or 0) >= 1920
+
+
+def _unfinished(record):
+    """Whether the normal site is still preparing this album, so look again next time."""
+    video = record["summary"].get("type") == "video"
+    return any(not image.get("hlsUrl") if video else _converting(image) for image in record["images"])
+
+
 def refresh_catalog(source, catalog):
-    """A new catalog. Raises SourceError, leaving the old one in use, if the list is incomplete."""
+    """(new catalog, problem). Raises SourceError, leaving the old one in use, if the list is incomplete.
+
+    An album that is not on the list always goes. One whose details can't be read
+    keeps its last copy, so it can't hold back the removal of another album.
+    """
     listed = source.albums()
     if not listed and catalog.get("albums"):
         raise SourceError("the album list came back empty")
-    albums = {}
+    albums, unread, in_a_row = {}, 0, 0
     for summary in listed:
         album_id = summary["albumId"]
         known = catalog.get("albums", {}).get(album_id)
-        if known and known["summary"] == summary and not _older_than(known["checked"], 24):
+        if known and known["summary"] == summary and not _unfinished(known) and not _older_than(known["checked"], 24):
             albums[album_id] = known
             continue
         try:
+            if in_a_row >= FAILED_ALBUMS:
+                raise SourceError("too many albums failed")
             detail = source.album(album_id)
         except NotFound:
             continue  # Taken down since the list was read.
+        except SourceError as error:
+            if in_a_row < FAILED_ALBUMS:
+                logger.warning("an album kept from last time: %s", error)
+            unread, in_a_row = unread + 1, in_a_row + 1
+            if known:
+                albums[album_id] = known
+            continue
+        in_a_row = 0
         images = [image for image in detail.get("images") or [] if isinstance(image, dict) and image.get("id")]
         albums[album_id] = {"summary": summary, "images": images, "checked": store.now()}
     fresh = {**catalog, "albums": albums, "updated": store.now()}
@@ -55,7 +84,7 @@ def refresh_catalog(source, catalog):
             logger.warning("%s kept from last time: %s", name, type(error).__name__)
     if _older_than(catalog.get("explored"), 24):
         fresh.update(_explore(source, catalog))
-    return fresh
+    return fresh, f"{unread} album{'' if unread == 1 else 's'} could not be read" if unread else ""
 
 
 def _heroes(source, known):
@@ -104,8 +133,9 @@ def wanted_files(catalog):
                     videos.append((image["downloadUrl"], "full", "video"))
                 continue
             small.append((sizes["small"], "web", "image"))
-            medium.append((sizes["medium"], "web", "image"))
-            large.append((sizes["large"], "web", "image"))
+            if not _converting(image):
+                medium.append((sizes["medium"], "web", "image"))
+                large.append((sizes["large"], "web", "image"))
             if image.get("downloadUrl"):
                 originals.append((image["downloadUrl"], "full", "image"))
     small[:0] = [(address, "web", "image") for address in (catalog.get("heroes") or {}).values()]
@@ -176,21 +206,26 @@ def _copy_original_video(source, key, address, kind, work):
 
 def _copy_rendition(source, key, address, height, work):
     """Join one size of an already-converted video into a single MP4."""
-    renditions = dict(media.parse_master_playlist(source.document(address)))
+    try:
+        renditions = dict(media.parse_master_playlist(source.document(address)))
+    except (NotFound, SourceError) as error:
+        raise NotReady(address) from error
     if height not in renditions:
         # A small video has fewer sizes. Its largest stands in for the first choice.
         smaller = [size for size in renditions if size < VIDEO_HEIGHTS[0]]
         if height != VIDEO_HEIGHTS[0] or not smaller:
             return {"missing": True}
         height = max(smaller)
-    playlist_address = urllib.parse.urljoin(address, renditions[height])
+    playlist_address = joined_address(address, renditions[height])
     text = source.document(playlist_address)
-    names = []
+    names, copied = [], {}  # Many pieces can be parts of one file, which is copied once.
     for line in text.splitlines():
         if line.strip() and not line.startswith("#"):
-            name = f"{len(names):05d}.ts"
-            source.copy(urllib.parse.urljoin(playlist_address, line.strip()), work / name, "web")
-            names.append(name)
+            piece = joined_address(playlist_address, line.strip())
+            if piece not in copied:
+                copied[piece] = f"{len(copied):05d}.ts"
+                source.copy(piece, work / copied[piece], "web")
+            names.append(copied[piece])
     joined = work / "joined.mp4"
     media.clean_video(media.write_local_playlist(text, work, names), joined, playlist=True)
     return _publish(joined, key, ".mp4", "web", False)
@@ -201,7 +236,7 @@ def copy_files(source, plan, files, seconds=config.COPY_SECONDS_PER_RUN):
     deadline, added, tried, failures, full_up = time.monotonic() + seconds, 0, 0, 0, set()
     for key, address, kind, how in plan:
         known = files.get(key)
-        if known and not ("failed" in known and _older_than(known["failed"], RETRY_HOURS)):
+        if known and not ("failed" in known and _older_than(known["failed"], 1 if known.get("waiting") else RETRY_HOURS)):
             continue
         if kind in full_up or source.remaining(kind) == 0:
             continue
@@ -221,6 +256,9 @@ def copy_files(source, plan, files, seconds=config.COPY_SECONDS_PER_RUN):
                 full_up.add(kind)
             except media.UnsupportedMedia:
                 files[key] = {"missing": True}  # It can't be cleaned here, so it is never published.
+            except NotReady:
+                files[key] = {"failed": store.now(), "waiting": True}
+                failures += 1
             except (NotFound, SourceError, OSError, subprocess.SubprocessError) as error:
                 logger.warning("copy failed: %s", type(error).__name__)
                 files[key] = {"failed": store.now()}
@@ -250,7 +288,7 @@ def run():
         source, problem = Source(), ""
         catalog, files = store.read_json("catalog.json", {}), store.read_json("files.json", {})
         try:
-            catalog = refresh_catalog(source, catalog)
+            catalog, problem = refresh_catalog(source, catalog)
             store.write_json("catalog.json", catalog)
         except (SourceError, NotFound) as error:
             problem = str(error) or type(error).__name__

@@ -196,6 +196,27 @@ describe('Swipe Favorites', () => {
         expect(api.fetchAlbumMediaPage).toHaveBeenCalledTimes(3)
     })
 
+    it('asks for a refused photo again after renewing access to the same address', async () => {
+        await openCoast()
+        api.fetchAlbumMediaPage.mockResolvedValueOnce({ items: [photo('p1')], nextCursor: null })
+        const refused = topImage()
+        await act(async () => fireEvent.error(refused))
+        expect(topImage()).toHaveAttribute('src', refused.getAttribute('src'))
+        expect(topImage()).not.toBe(refused)
+        // A photo that is really broken is not asked for over and over.
+        const again = topImage()
+        await act(async () => fireEvent.error(again))
+        expect(topImage()).toBe(again)
+    })
+
+    it('loads the album list again when a finished save cancels it', async () => {
+        const cancelled = new DOMException('Request aborted', 'AbortError')
+        api.fetchAlbumsFiltered.mockRejectedValueOnce(cancelled).mockRejectedValueOnce(cancelled)
+        await openCoast()
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(api.fetchAlbumsFiltered).toHaveBeenCalledTimes(3)
+    })
+
     it('says when every photo is already a favorite, and reports loading failures', async () => {
         api.fetchAlbumMediaPage.mockReset().mockResolvedValueOnce({ items: [photo('p1', { isFavorite: true })], nextCursor: null })
         await openCoast()
@@ -314,6 +335,55 @@ describe('All favorites', () => {
             .toHaveBeenLastCalledWith('admin-token', 'a4', 'albums/a4/original/w1.jpg', { isFavorite: true }))
         expect(await screen.findByText('Back in favorites.')).toBeInTheDocument()
         expect(screen.getByText('3 favorites in 2 albums')).toBeInTheDocument()
+    })
+
+    it('shows a removed favorite again once it was picked in Swipe', async () => {
+        renderPage('/admin/favorites')
+        await waitFor(() => expect(tiles('Coast')).toHaveLength(1))
+        fireEvent.click(screen.getByRole('button', { name: 'Remove from favorites: photo 1 of 1 in Coast' }))
+        await waitFor(() => expect(api.updateImageThumbnail).toHaveBeenCalledTimes(1))
+        media.a1 = [{ items: [photo('p2')], nextCursor: null }]
+        fireEvent.click(screen.getByRole('tab', { name: 'Swipe' }))
+        const control = await screen.findByRole('combobox', { name: 'Album' })
+        await waitFor(() => expect(control).not.toBeDisabled())
+        selectChoice(control, 'a1')
+        fireEvent.click(await screen.findByRole('button', { name: 'Favorite photo' }))
+        await waitFor(() => expect(api.updateImageThumbnail).toHaveBeenLastCalledWith('admin-token', 'a1', expect.any(String), { isFavorite: true }))
+        media.a1 = [{ items: [photo('p2', { isFavorite: true })], nextCursor: null }]
+        fireEvent.click(screen.getByRole('tab', { name: 'All favorites' }))
+        await waitFor(() => expect(tiles('Coast')).toHaveLength(1))
+    })
+
+    it('loads the album list again when a finished save cancels it', async () => {
+        api.fetchAlbumsFiltered.mockRejectedValueOnce(new DOMException('Request aborted', 'AbortError'))
+        renderPage('/admin/favorites')
+        await waitFor(() => expect(tiles('Coast')).toHaveLength(1))
+        expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('keeps a photo out while its removal waits behind a save from Swipe', async () => {
+        renderPage('/admin/favorites')
+        await waitFor(() => expect(tiles('Wedding')).toHaveLength(2))
+        const saves = []
+        api.updateImageThumbnail.mockImplementation(() => new Promise((resolve) => { saves.push(resolve) }))
+        fireEvent.click(screen.getByRole('tab', { name: 'Swipe' }))
+        const control = await screen.findByRole('combobox', { name: 'Album' })
+        await waitFor(() => expect(control).not.toBeDisabled())
+        selectChoice(control, 'a4')
+        fireEvent.click(await screen.findByRole('button', { name: 'Favorite photo' }))
+        await waitFor(() => expect(saves).toHaveLength(1))
+        fireEvent.click(screen.getByRole('tab', { name: 'All favorites' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Remove from favorites: photo 1 of 2 in Wedding' }))
+        expect(tiles('Wedding')).toHaveLength(1)
+
+        // The server has the new favorite but not the removal yet.
+        media.a4[0] = { items: [wedding('w1', { isFavorite: true }), wedding('w2', { isFavorite: true })], nextCursor: 'more' }
+        const sources = () => [...album('Wedding').querySelectorAll('img')].map((image) => image.getAttribute('src'))
+        await act(async () => saves[0]({ item: {} }))
+        await waitFor(() => expect(sources()).toEqual(['https://x.test/w2-t.jpg', 'https://x.test/w3-t.jpg']))
+        await waitFor(() => expect(saves).toHaveLength(2))
+        await act(async () => saves[1]({ item: {} }))
+        expect(sources()).toEqual(['https://x.test/w2-t.jpg', 'https://x.test/w3-t.jpg'])
     })
 
     it('puts a photo back when removing it fails', async () => {

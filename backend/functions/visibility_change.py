@@ -1,7 +1,6 @@
 """Durable, bounded privacy transitions on the existing album and work queue."""
 import hashlib
 import json
-import os
 from work_queue import queue_url as work_queue_url
 import time
 import uuid

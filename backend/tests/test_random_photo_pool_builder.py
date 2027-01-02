@@ -1,6 +1,6 @@
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import test_support  # noqa: F401 -- initialize the offline AWS environment
 with patch.dict(os.environ, {"PREVIEW_METADATA_TABLE": "previews-test"}):
@@ -50,6 +50,16 @@ class RandomPhotoPoolBuilderTests(unittest.TestCase):
         load.assert_called_once_with([(album, None)])
         self.assertEqual(set(publish.call_args.kwargs["previews"]), {f"{album_id}:{media_id}"})
         self.assertEqual(set(publish.call_args.args[1]), {None, "Hikes"})
+
+    def test_an_emptied_albums_qr_code_is_not_a_photo(self):
+        album_id = "11111111-1111-4111-8111-111111111111"
+        photo = f"albums/{album_id}/original/photo.jpg"
+        paginator = Mock()
+        paginator.paginate.return_value = [{"Contents": [
+            {"Key": f"albums/{album_id}/qr/v1/0123456789abcdef01234567.svg"}, {"Key": photo},
+        ]}]
+        with patch.object(builder, "s3", Mock(get_paginator=Mock(return_value=paginator))):
+            self.assertEqual(builder._legacy_images({"albumId": album_id, "images": []}), [{"rawKey": photo}])
 
     def test_only_changed_decks_request_random_photo_invalidation(self):
         for changed in (False, True):

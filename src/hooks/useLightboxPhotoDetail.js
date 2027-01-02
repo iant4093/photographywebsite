@@ -50,7 +50,9 @@ export default function useLightboxPhotoDetail(source, active, frameRef) {
             }
         }
 
-        const timer = window.setTimeout(load, PHOTO_DWELL_MS)
+        // Phones browse on mobile data, so there the full photo waits for a zoom.
+        const touch = window.matchMedia?.('(pointer: coarse)')?.matches
+        const timer = touch ? undefined : window.setTimeout(load, PHOTO_DWELL_MS)
         const stop = () => {
             closing = true
             window.clearTimeout(timer)

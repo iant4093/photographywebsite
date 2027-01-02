@@ -391,6 +391,23 @@ describe('ManageAlbums', () => {
     expect(api.deleteAlbum).not.toHaveBeenCalled()
   })
 
+  it('saves only the details that were changed, so another tab’s edits stay', async () => {
+    mounted()
+    await chooseAction('Summer', 'Edit details')
+    fireEvent.change(screen.getByDisplayValue('A trip'), { target: { value: 'Two trips' } })
+    // The title was changed in another tab since this list loaded.
+    api.updateAlbum.mockResolvedValueOnce({ ...albums[0], title: 'Renamed elsewhere', description: 'Two trips' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.updateAlbum).toHaveBeenCalledWith('admin-token', 'photo', { description: 'Two trips' }))
+    expect(await screen.findByRole('heading', { level: 3, name: 'Renamed elsewhere' })).toBeInTheDocument()
+
+    await chooseAction('Renamed elsewhere', 'Edit details')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit details' })).toBeNull())
+    expect(screen.getAllByText('Album updated.')).toHaveLength(2)
+    expect(api.updateAlbum).toHaveBeenCalledTimes(1)
+  })
+
   it('shows, moves, cancels, and publishes scheduled link-only albums', async () => {
     const later = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
     later.setSeconds(0, 0)
@@ -437,6 +454,19 @@ describe('ManageAlbums', () => {
     expect(await screen.findByText('Schedule cancelled.')).toBeInTheDocument()
     expect(screen.queryByText(/^Publishes /)).toBeNull()
     expect(screen.getAllByText('Link only').length).toBeGreaterThan(1)
+  })
+
+  it('says an album is public when cancelling its schedule came too late', async () => {
+    const scheduled = { albumId: 'soon', title: 'Coming Soon', category: 'Travel', type: 'photo', visibility: 'unlisted', isShared: false, publishAt: '2030-01-01T17:00:00Z', createdAt: '2026-06-01T12:00:00.000Z' }
+    api.fetchAlbumsFilteredPage.mockResolvedValue({ items: [scheduled], nextCursor: null })
+    api.updateAlbum.mockResolvedValueOnce({ ...scheduled, visibility: 'public', publishAt: undefined })
+    mounted()
+    fireEvent.click(await screen.findByRole('button', { name: 'Link only' }))
+    await chooseAction('Coming Soon', 'Cancel schedule')
+    await waitFor(() => expect(api.updateAlbum).toHaveBeenCalledWith('admin-token', 'soon', { publishAt: null }))
+    expect(await screen.findByText('Album published.')).toBeInTheDocument()
+    expect(screen.queryByText('Schedule cancelled.')).toBeNull()
+    await waitFor(() => expect(screen.queryByText('Coming Soon')).toBeNull())
   })
 
   it('publishes a scheduled album right away', async () => {
@@ -591,6 +621,82 @@ describe('ManageAlbums', () => {
     ))
     expect(screen.getAllByTitle('Remove')).toHaveLength(2)
     expect(api.fetchAlbumsFilteredPage).toHaveBeenCalledTimes(1)
+  })
+
+  it('can load more photos after switching albums during a slow load', async () => {
+    let finish
+    const page = (id) => ({ album: null, items: [{ rawKey: `albums/${id}/one.jpg`, thumbnailUrl: `https://cdn.test/${id}.jpg` }], nextCursor: 'more' })
+    api.fetchAlbumMediaPage.mockImplementation((_token, id, { cursor }) => (
+      cursor ? new Promise(resolve => { finish = resolve }) : Promise.resolve(page(id))
+    ))
+    mounted()
+    fireEvent.click(await screen.findByRole('button', { name: 'Summer' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more photos' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Loose Photos' }))
+    await waitFor(() => expect(finish).toBeTypeOf('function'))
+    await act(async () => finish(page('photo')))
+    expect(await screen.findByRole('button', { name: 'Load more photos' })).toBeEnabled()
+  })
+
+  it('closes an album whose photos cannot load, instead of showing another album’s', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.fetchAlbumMediaPage.mockResolvedValueOnce({ album: null, items: [{ rawKey: 'albums/photo/one.jpg', thumbnailUrl: 'https://cdn.test/one.jpg' }], nextCursor: null })
+    mounted()
+    fireEvent.click(await screen.findByRole('button', { name: 'Summer' }))
+    expect(await screen.findByRole('group', { name: 'Item 1 controls' })).toBeInTheDocument()
+    api.fetchAlbumMediaPage.mockRejectedValueOnce(new Error('Connection lost'))
+    fireEvent.click(screen.getByRole('button', { name: 'Loose Photos' }))
+    expect(screen.queryByRole('group', { name: 'Item 1 controls' })).toBeNull()
+    expect(await screen.findByText('Connection lost')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Loose Photos' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('No items yet.')).toBeNull()
+  })
+
+  it('keeps the category order when an album moves to a later category', async () => {
+    const album = (albumId, category, galleryCategoryOrder) => ({ ...albums[0], albumId, title: `Album ${albumId}`, category, galleryCategoryOrder, galleryOrder: galleryCategoryOrder })
+    api.fetchAlbumsFilteredPage.mockResolvedValue({ items: [
+      album('a1', 'Alps', 0), album('a2', 'Alps', 0), album('b1', 'Birds', 1), album('c1', 'City', 2),
+    ], nextCursor: null })
+    api.updateAlbum.mockResolvedValueOnce({ albumId: 'a1', category: 'City' })
+    mounted()
+    await chooseAction('Album a1', 'Edit details')
+    fireEvent.change(screen.getByDisplayValue('Alps'), { target: { value: 'City' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Album updated.')).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['Alps', 'Birds', 'City'])
+  })
+
+  it('renews access once when a protected video is refused in the thumbnail editor', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    const client = { ...albums[3], visibility: 'unlisted' }
+    api.fetchAlbumsFilteredPage.mockResolvedValue({ items: [client], nextCursor: null })
+    api.fetchAlbumMediaPage.mockResolvedValue({ album: client, items: [{ id: 'one', rawKey: 'albums/video/one.mp4', url: 'https://cdn.test/one.mp4' }], nextCursor: null })
+    const { container } = mounted('/admin/manage?type=video&scope=unlisted')
+    await chooseAction('Film', 'Add or remove videos')
+    fireEvent.click(await screen.findByTitle('Change thumbnail'))
+    const video = container.querySelector('video')
+    load.mockClear()
+    const calls = api.fetchAlbumMediaPage.mock.calls.length
+    await act(async () => { fireEvent.error(video) })
+    expect(api.fetchAlbumMediaPage).toHaveBeenLastCalledWith('admin-token', 'video', { limit: 1 })
+    expect(load).toHaveBeenCalledTimes(1)
+    await act(async () => { fireEvent.error(video) })
+    expect(api.fetchAlbumMediaPage).toHaveBeenCalledTimes(calls + 1)
+    expect(load).toHaveBeenCalledTimes(1)
+    load.mockRestore()
+  })
+
+  it('renews access when a protected photo stops opening in the viewer', async () => {
+    const client = { ...albums[0], visibility: 'unlisted' }
+    api.fetchAlbumsFilteredPage.mockResolvedValue({ items: [client], nextCursor: null })
+    api.fetchAlbumMediaPage.mockResolvedValue({ album: client, items: [{ id: 'one', rawKey: 'albums/photo/one.jpg', url: 'https://cdn.test/one.jpg' }], nextCursor: null })
+    mounted('/admin/albums?scope=unlisted')
+    await chooseAction('Summer', 'Add or remove photos')
+    fireEvent.click((await screen.findByRole('group', { name: 'Item 1 controls' })).querySelector('img'))
+    const dialog = await screen.findByRole('dialog', { name: 'Manage photo viewer' })
+    fireEvent.error(within(dialog).getByRole('img', { name: /^Photograph/ }))
+    await waitFor(() => expect(api.fetchAlbumMediaPage).toHaveBeenLastCalledWith('admin-token', 'photo', { limit: 1 }))
   })
 
   it('filters by title and category, and switches type through the toolbar', async () => {
@@ -807,6 +913,24 @@ describe('ManageAlbums', () => {
     await waitFor(() => expect(screen.queryByDisplayValue('Loose edit')).toBeNull())
     expect(await screen.findByText('Add more photos')).toBeInTheDocument()
     expect(api.updateAlbum).not.toHaveBeenCalled()
+  })
+
+  it('locks the thumbnail sliders while added videos upload', async () => {
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:film'), revokeObjectURL: vi.fn() })
+    let fail
+    media.processVideo.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+    const { container } = mounted('/admin/albums?type=video')
+    await chooseAction('Film', 'Add or remove videos')
+    await screen.findByText('Add more videos')
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['film'], 'clip.mp4', { type: 'video/mp4' })] } })
+    const range = await screen.findByRole('slider')
+    fireEvent.change(range, { target: { value: '4' } })
+    expect(range).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Add', exact: true }))
+    await waitFor(() => expect(media.processVideo).toHaveBeenCalledWith(expect.any(File), 4, expect.anything()))
+    expect(range).toBeDisabled()
+    await act(async () => fail(new Error('Could not read the video')))
+    await waitFor(() => expect(range).toBeEnabled())
   })
 
   it('guards leaving the page while photos are uploading', async () => {

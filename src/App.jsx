@@ -14,6 +14,7 @@ import { GALLERY_PATH, loadAlbumGalleryRoute, loadedGalleryPage, loadGalleryRout
 import { applyDocumentTheme, readStoredTheme, storeTheme } from './utils/theme'
 import { usesAdminChrome } from './utils/adminRoutes'
 import { adminRouteLoaders } from './utils/adminRouteLoaders'
+import useMediaQuery from './hooks/useMediaQuery'
 import useStableMobileViewport from './hooks/useStableMobileViewport'
 
 const AlbumGallery = lazy(loadAlbumGalleryRoute)
@@ -85,6 +86,8 @@ function ImmersiveGallery() {
 function App() {
     const location = useLocation()
     useStableMobileViewport()
+    // Phones have nothing to point with, so they never load the camera cursor.
+    const hasFinePointer = useMediaQuery('(any-pointer: fine)')
     const isAdminRoute = usesAdminChrome(location.pathname)
     const isImmersiveRoute = location.pathname.replace(/\/$/, '') === GALLERY_PATH || location.pathname === '/tv'
     const [preferredTheme, setPreferredTheme] = useState(readStoredTheme)
@@ -107,7 +110,7 @@ function App() {
             <RecoveryBoundary optional><Suspense fallback={null}><RouteCardMotion /></Suspense></RecoveryBoundary>
             <DocumentMetadata />
             <RecoveryBoundary optional><Suspense fallback={null}><AnalyticsTracker /></Suspense></RecoveryBoundary>
-            <RecoveryBoundary optional><Suspense fallback={null}><CameraCursor enabled={!isImmersiveRoute} routeKey={location.pathname} /></Suspense></RecoveryBoundary>
+            {hasFinePointer && <RecoveryBoundary optional><Suspense fallback={null}><CameraCursor enabled={!isImmersiveRoute} routeKey={location.pathname} /></Suspense></RecoveryBoundary>}
             {!isImmersiveRoute && <a className="linen-skip-link" href="#main-content">Skip to main content</a>}
             {!isImmersiveRoute && !isAdminRoute && (
                 <Navbar

@@ -5,6 +5,7 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } fr
 import { useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../context/auth'
 import { fetchAlbumsFiltered, fetchAlbum, requestAlbumMediaDownload, requestAlbumZip } from '../utils/api'
+import { combineSignals } from '../utils/combineSignals'
 import PrivateAlbumCatalog from '../components/PrivateAlbumCatalog'
 import SkeletonGrid from '../components/SkeletonGrid'
 import { saveVerticalScroll } from '../utils/scroll'
@@ -22,6 +23,7 @@ import AlbumStats from '../components/AlbumStats'
 import AlbumQrCode from '../components/AlbumQrCode'
 import PhotoLightbox from '../components/PhotoLightbox'
 import { albumPath } from '../utils/albumRoutes'
+import { firstRowPhotoCount } from '../utils/photoGrid'
 
 // User dashboard — shows only their private albums with download capability
 function UserDashboard() {
@@ -128,7 +130,7 @@ function UserDashboard() {
         if (!album) return []
         const scope = selectedImageScopeRef.current
         if (!scope || scope.albumId !== album.albumId || scope.controller.signal.aborted) return []
-        const signal = refreshSignal ? AbortSignal.any([refreshSignal, scope.controller.signal]) : scope.controller.signal
+        const { signal, dispose } = combineSignals(refreshSignal, scope.controller.signal)
         if (!background) setLoadingImages(true)
         try {
             const token = await getIdToken()
@@ -150,6 +152,7 @@ function UserDashboard() {
             }
             throw err
         } finally {
+            dispose()
             if (!background && !signal.aborted) setLoadingImages(false)
         }
     }, [getIdToken])
@@ -159,6 +162,9 @@ function UserDashboard() {
         [loadSelectedImages, selectedAlbum],
     )
     const requestSelectedRefresh = useMediaExpiryRefresh(images, refreshSelectedMedia)
+    // One function for every draw, so a tap does not redraw the whole grid.
+    const handleMediaError = useCallback(() => requestSelectedRefresh('media-error'), [requestSelectedRefresh])
+    const eagerImageCount = firstRowPhotoCount()
     const { images: lightboxImages, refreshOriginal } = usePhotoOriginalRefresh(activeImages, { albumId: selectedAlbum?.albumId, getIdToken })
 
     // Open photo album to view images inline
@@ -179,6 +185,7 @@ function UserDashboard() {
         setImages([])
         resetLightbox()
         setMediaError('')
+        setZipError('')
         const loadedImages = await loadSelectedImages(album).catch(() => [])
         if (randomPhoto && loadedImages.length && selectedImageScopeRef.current?.albumId === album.albumId) {
             openPhoto(loadedImages[Math.floor(Math.random() * loadedImages.length)], origin)
@@ -336,7 +343,7 @@ function UserDashboard() {
                         ) : (
                             <div className="mb-12">
                                 <AlbumPhotoSections sections={sections} albumTitle={selectedAlbum.title} onOpen={openPhoto} itemLabel="Photo"
-                                    onMediaError={() => requestSelectedRefresh('media-error')} />
+                                    eagerImageCount={eagerImageCount} onMediaError={handleMediaError} prioritizeViewport />
                                 {images.length === 0 && (
                                     <div className="text-center py-20 text-warm-gray"><p className="text-lg">No photos in this album yet.</p></div>
                                 )}
@@ -385,7 +392,7 @@ function UserDashboard() {
                     requestPrintSource={selectedAlbum?.visibility === 'public' ? undefined : requestPrintSource}
                     canShare={false}
                     onBeforeRefresh={refreshOriginal}
-                    onMediaError={() => requestSelectedRefresh('media-error')}
+                    onMediaError={handleMediaError}
                 />
             )}
         </div>

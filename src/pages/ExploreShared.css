@@ -1,0 +1,96 @@
+/* The parts of Explore that the Apps pages and the photo editor share. */
+.linen-site .explore-page {
+  min-height: calc(var(--linen-viewport-large-height, 100vh) * 0.78);
+}
+
+.linen-site .explore-header .linen-section-heading {
+  grid-template-columns: minmax(7rem, 0.24fr) minmax(18rem, 1fr) minmax(16rem, 0.38fr);
+}
+
+.linen-site .explore-modules {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1.25rem, 3vw, 2.5rem);
+}
+
+.linen-site .explore-module-card {
+  --editorial-card-scale: 1;
+  --editorial-hover-scale: 0;
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(10rem, 1fr) auto;
+  min-height: clamp(25rem, 42vw, 34rem);
+  padding: clamp(1.25rem, 3vw, 2.25rem);
+  color: var(--color-charcoal);
+  border: 1px solid var(--color-charcoal);
+  background: rgba(248, 244, 235, 0.46);
+  box-shadow: 9px 10px 0 rgba(91, 70, 51, 0.08);
+  overflow: hidden;
+  transition: box-shadow 260ms ease;
+}
+
+.linen-site .explore-module-card:hover {
+  --editorial-hover-scale: 0.014;
+  box-shadow: 12px 13px 0 rgba(91, 70, 51, 0.12);
+}
+
+.linen-site .explore-module-card h2 {
+  margin-bottom: 0.55rem;
+  font: 400 clamp(2rem, 4vw, 3.2rem)/1 var(--font-serif);
+}
+
+.linen-site .explore-module-card p {
+  max-width: 32rem;
+  color: var(--color-warm-gray);
+  line-height: 1.6;
+}
+
+.linen-site .explore-module-arrow {
+  position: absolute;
+  right: 1.5rem;
+  bottom: 1.25rem;
+  font-size: 1.7rem;
+}
+
+.linen-site .explore-back {
+  display: inline-block;
+  margin-bottom: 1.5rem;
+  color: var(--color-warm-gray);
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  transition: color 180ms ease;
+}
+
+.linen-site .explore-back:is(:hover, :focus-visible) {
+  color: var(--color-charcoal);
+}
+
+.linen-site[data-theme="dark"]:not(.linen-admin) :is(
+  .explore-module-card,
+  .explore-color-options button,
+  .explore-lens-options button,
+  .explore-temporal-options button,
+  .explore-photo-card
+) ,
+.linen-site[data-theme="dark"]:not(.linen-admin) :is(
+  .explore-exposure-options button,
+  .explore-game-board
+) {
+  background: rgba(38, 35, 30, 0.7);
+  box-shadow: 5px 6px 0 rgba(0, 0, 0, 0.2);
+}
+
+@media (max-width: 720px) {
+  .linen-site .explore-header .linen-section-heading {
+    grid-template-columns: 1fr;
+  }
+
+  .linen-site .explore-modules {
+    grid-template-columns: 1fr;
+  }
+
+  .linen-site .explore-module-card {
+    min-height: 25rem;
+  }
+}

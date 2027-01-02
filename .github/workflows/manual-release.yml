@@ -100,6 +100,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -125,6 +126,14 @@ jobs:
         env:
           EXPECTED_AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
         run: ./ops/ci/assert_aws_account.sh
+      - name: Read the settings the selected release was reviewed with
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          mkdir release-rules
+          for name in template_environment_policy.json release_artifact_contract.json; do
+            git show "${SOURCE_SHA}:ops/ci/${name}" > "release-rules/${name}"
+          done
       - id: plan
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
@@ -132,7 +141,8 @@ jobs:
           ARTIFACT_BUCKET: ${{ vars.AWS_RELEASE_ARTIFACT_BUCKET }}
           ARTIFACT_KMS_KEY_ARN: ${{ vars.AWS_RELEASE_ARTIFACT_KEY_ARN }}
           CLOUDFORMATION_EXECUTION_ROLE_ARN: ${{ vars.AWS_CLOUDFORMATION_EXECUTION_ROLE_ARN }}
-          GITHUB_SHA: ${{ inputs.source_sha }}
+          RELEASE_RULES: release-rules
+          RELEASE_SHA: ${{ inputs.source_sha }}
         run: ./ops/ci/backend_plan.sh
 
   backend-deploy:

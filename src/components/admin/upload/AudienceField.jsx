@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 import SiteSelect from '../../SiteSelect'
 import InviteClientDialog from '../clients/InviteClientDialog'
-import { PUBLISH_CHECK_MINUTES, localDateTimeValue, timeZoneName } from '../../../utils/publishSchedule'
+import { PUBLISH_CHECK_MINUTES, earliestPublishValue, timeZoneName } from '../../../utils/publishSchedule'
 
 // "Who can see it" maps onto the album's visibility. Scheduled is a main
 // gallery album held back (link-only, sharing off) until its publish time.
@@ -15,7 +15,7 @@ const AUDIENCES = [
 
 function PublishOnField({ value, onChange, disabled }) {
     const id = useId()
-    const [minimum] = useState(() => localDateTimeValue(new Date()))
+    const [minimum] = useState(() => earliestPublishValue())
     const zone = timeZoneName()
     return (
         <div className="admin-field admin-upload-publish">

@@ -1,9 +1,9 @@
 """Cost reductions preserve late-photo discovery, publication, and alerts."""
 import copy
+from fnmatch import fnmatchcase
 import hashlib
 import json
 from pathlib import Path
-import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -13,6 +13,7 @@ from ops.ci import frontend_changes as frontend
 from ops.ci.release_guard import frontend_upload_plan, load_release_intent
 
 ROOT = Path(__file__).resolve().parents[2]
+SHELL = list(frontend.SHELL_PURGE_PATHS)
 
 
 class FrontendChangesTests(unittest.TestCase):
@@ -41,32 +42,51 @@ class FrontendChangesTests(unittest.TestCase):
         (self.root / 'assets/hashed-new.js').write_text('new asset')
         plan = frontend.plan_changes(self.root, self.first['manifest'], self.live)
         self.assertEqual([x['path'] for x in plan['uploads']], ['assets/hashed-new.js', 'index.html'])
-        # The edge holds the shell and social documents, so one wildcard path
-        # (one billable path) purges everything.
-        self.assertEqual(plan['invalidation']['Paths'], {'Quantity': 1, 'Items': ['/*']})
+        self.assertEqual(plan['invalidation']['Paths'], {'Quantity': len(SHELL), 'Items': SHELL})
 
-    def test_any_changed_file_purges_the_whole_edge_with_one_path(self):
-        for name in ['print.html', 'service-worker.js', 'images/heroes/one.webp', 'assets/hashed.js']:
+    def test_changed_files_purge_the_shell_and_their_own_folder_but_never_photos(self):
+        for name, extra in [('print.html', '/print.html'), ('service-worker.js', '/service-worker.js'),
+                            ('images/heroes/one.webp', '/images/*'), ('assets/hashed.js', None)]:
             with self.subTest(name=name):
                 original = (self.root / name).read_text()
                 (self.root / name).write_text('new')
                 plan = frontend.plan_changes(self.root, self.first['manifest'], self.live)
                 self.assertEqual([x['path'] for x in plan['uploads']], [name])
-                self.assertEqual(plan['invalidation']['Paths'], {'Quantity': 1, 'Items': ['/*']})
+                items = [*SHELL, *([extra] if extra else [])]
+                self.assertEqual(plan['invalidation']['Paths'], {'Quantity': len(items), 'Items': items})
                 self.assertTrue(plan['invalidation']['CallerReference'].startswith('frontend-'))
                 (self.root / name).write_text(original)
+
+    def test_every_public_file_is_covered_and_unknown_folders_clear_everything(self):
+        public = ROOT / 'public'
+        names = [str(path.relative_to(public)) for path in public.rglob('*') if path.is_file()]
+        self.assertGreater(len(names), 100)
+        for name in names:
+            paths = frontend.purge_paths([name])
+            self.assertNotEqual(paths, ['/*'], name)
+            self.assertTrue(any(fnmatchcase(f'/{name}', path) for path in paths), name)
+            self.assertFalse(any(fnmatchcase('/media/albums/photo.webp', path) for path in paths), name)
+        self.assertEqual(frontend.purge_paths(['images/a.webp', 'new-folder/file.txt']), ['/*'])
+        self.assertEqual(frontend.purge_paths(['assets/new-folder/file.glb']), ['/*'])
+
+    def test_removed_file_is_purged(self):
+        (self.root / 'images/heroes/one.webp').unlink()
+        plan = frontend.plan_changes(self.root, self.first['manifest'], self.live)
+        self.assertEqual(plan['uploads'], [])
+        self.assertEqual(plan['invalidation']['Paths']['Items'], [*SHELL, '/images/*'])
 
     def test_interrupted_publication_repeats_invalidations_even_if_bytes_uploaded(self):
         plan = frontend.plan_changes(self.root, {}, self.live)
         self.assertEqual(plan['uploads'], [])
-        self.assertEqual(plan['invalidation']['Paths']['Items'], ['/*'])
+        self.assertEqual(plan['invalidation']['Paths']['Items'],
+                         [*SHELL, '/images/*', '/print.html', '/service-worker.js', '/theme-init.js'])
 
     def test_rollback_repairs_partial_failed_upload_even_when_marker_matches_target(self):
         live = copy.deepcopy(self.live)
         live['index.html']['ETag'] = 'partially-uploaded-new-release'
         plan = frontend.plan_changes(self.root, self.first['manifest'], live)
         self.assertEqual([x['path'] for x in plan['uploads']], ['index.html'])
-        self.assertEqual(plan['invalidation']['Paths']['Items'], ['/*'])
+        self.assertEqual(plan['invalidation']['Paths']['Items'], SHELL)
 
     def test_cache_metadata_and_unverifiable_etags_are_repaired(self):
         for change in [{'CacheControl': 'wrong'}, {'ContentType': 'wrong'}, {'ServerSideEncryption': 'aws:kms'}]:

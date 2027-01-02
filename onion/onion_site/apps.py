@@ -2,7 +2,7 @@
 
 import shutil
 
-from . import appdata, config, render
+from . import appdata, config
 from .render import NORMAL_SITE, e, heading
 
 SHELL = '<div class="explore-page {kind} animate-fade-in pt-masthead">{body}</div>'

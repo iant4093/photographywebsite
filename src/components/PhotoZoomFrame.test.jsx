@@ -156,6 +156,17 @@ describe('PhotoZoomFrame detail upgrade', () => {
         expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith(objectUrl)
     })
 
+    it('leaves the original for a zoom on a phone', async () => {
+        vi.stubGlobal('matchMedia', query => ({ matches: query === '(pointer: coarse)' }))
+        const { unmount } = render(<PhotoZoomFrame {...props} />)
+        await act(async () => vi.advanceTimersByTimeAsync(5000))
+        expect(fetchImage).not.toHaveBeenCalled()
+        await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Zoom in on photo' })))
+        expect(fetchImage).toHaveBeenCalledExactlyOnceWith(props.src, { signal: expect.any(AbortSignal) })
+        expect(detailImage()).toHaveAttribute('src', objectUrl)
+        unmount()
+    })
+
     it('starts immediately on zoom and keeps the original across zoom toggles', async () => {
         const { unmount } = render(<PhotoZoomFrame {...props} />)
         const frame = screen.getByRole('button', { name: 'Zoom in on photo' })

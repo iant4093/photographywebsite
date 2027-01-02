@@ -3,6 +3,11 @@ import { useLocation, useNavigationType } from 'react-router'
 import { getSavedScroll } from '../utils/scroll'
 import { watchScrollPosition } from '../utils/routeScroll'
 
+// Read before the router marks this entry. Reload, Back and a tab the phone
+// brings back keep the mark; a fresh link has none and opens at the top.
+const openedFresh = typeof window !== 'undefined' && window.history.state == null
+    && !['reload', 'back_forward'].includes(window.performance?.getEntriesByType?.('navigation')[0]?.type)
+
 // One owner outside Suspense covers every public and protected route. Each
 // history entry owns its position, including separate visits to the same URL.
 export default function RouteScrollRestoration() {
@@ -15,6 +20,7 @@ export default function RouteScrollRestoration() {
         const route = location.pathname + location.search
         const restorePath = location.state?.restoreScroll
         const returning = restorePath
+        const opening = openedFresh && (!prior || prior === location)
         const fallback = restorePath ? getSavedScroll(restorePath) : undefined
         const samePage = prior?.pathname === location.pathname && !location.hash
         const isBrowserEntry = (window.history.state?.key || 'default') === location.key
@@ -25,7 +31,7 @@ export default function RouteScrollRestoration() {
             historyKey: isBrowserEntry ? location.key : undefined,
             historyTraversal: isBrowserEntry && navigationType === 'POP',
             route,
-            restore: navigationType === 'POP' || returning,
+            restore: (navigationType === 'POP' && !opening) || returning,
             restoreRoute: returning,
             fallback,
             hash: location.hash,

@@ -35,19 +35,6 @@ vi.mock('../utils/scroll', () => ({
   markAsRevealed: vi.fn(),
 }))
 vi.mock('../context/auth', () => ({ useAuth: () => auth }))
-vi.mock('framer-motion', () => ({
-  AnimatePresence: ({ children }) => children,
-  motion: new Proxy({}, { get: (_target, tag) => ({ children, ...props }) => {
-    const Tag = tag
-    const {
-      onViewportEnter: _onViewportEnter,
-      variants: _variants, initial: _initial, animate: _animate, exit: _exit,
-      transition: _transition, whileInView: _whileInView, viewport: _viewport,
-      ...domProps
-    } = props
-    return <Tag {...domProps}>{children}</Tag>
-  } }),
-}))
 vi.mock('../components/ProgressiveImage', () => ({
   default: ({ alt, src, srcSet, onError }) => <img alt={alt} src={src} srcSet={srcSet} onError={onError} />,
 }))
@@ -115,6 +102,7 @@ describe('AlbumGallery', () => {
     api.fetchAlbumsPage.mockResolvedValue({ items: [currentAlbum, relatedAlbum], nextCursor: null })
     gallery(<AlbumGallery />, '/album/a1?photo=two')
     await screen.findByRole('dialog', { name: 'Photo viewer for Wild Album' })
+    await waitFor(() => expect(document.title).toBe('Wild Album — Ian Truong Photography'))
     fireEvent.click(screen.getByRole('button', { name: 'Close photo viewer' }))
 
     const relatedLink = await screen.findByRole('link', { name: /More Wildlife/ })
@@ -123,6 +111,7 @@ describe('AlbumGallery', () => {
     fireEvent.click(relatedLink)
 
     expect(await screen.findByRole('heading', { name: 'More Wildlife', level: 1 })).toBeInTheDocument()
+    await waitFor(() => expect(document.title).toBe('More Wildlife — Ian Truong Photography'))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(api.fetchAlbumForViewing).toHaveBeenCalledWith('a2', auth.getIdToken, expect.objectContaining({ signal: expect.any(AbortSignal) }))
   })
@@ -414,6 +403,7 @@ describe('VideoGallery', () => {
     fireEvent.click(await screen.findByRole('link', { name: /More Films/ }))
 
     expect(await screen.findByRole('heading', { name: 'More Films', level: 1 })).toBeInTheDocument()
+    await waitFor(() => expect(document.title).toBe('More Films — Ian Truong Photography'))
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 

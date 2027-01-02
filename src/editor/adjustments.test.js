@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ADJUSTMENT_BOUNDS, calculateHistogram, freshAdjustments, prewarmSpatialCache, processImagePixels, sanitizeAdjustments, sanitizeGeometry } from './adjustments'
+import { ADJUSTMENT_BOUNDS, calculateHistogram, freshAdjustments, keepTonalRange, prewarmSpatialCache, processImagePixels, sanitizeAdjustments, sanitizeGeometry } from './adjustments'
 import { BUILT_IN_PRESETS } from './presets'
 
 describe('browser editor adjustments', () => {
@@ -32,6 +32,47 @@ describe('browser editor adjustments', () => {
         expect(output[4]).toBeGreaterThanOrEqual(200)
         expect(output[3]).toBe(128)
         expect(output[7]).toBe(255)
+    })
+
+    it('clamps highlights before color edits like the preview', () => {
+        const pixel = new Uint8ClampedArray([250, 120, 60, 255])
+        const colored = processImagePixels(pixel, 1, 1, { ...freshAdjustments(), exposure: 0.7, saturation: 10 })
+        expect([...colored.slice(0, 3)]).toEqual([255, 195, 97])
+        const grey = processImagePixels(pixel, 1, 1, { ...freshAdjustments(), exposure: 1, blackAndWhite: true })
+        const expected = processImagePixels(new Uint8ClampedArray([255, 240, 120, 255]), 1, 1, { ...freshAdjustments(), blackAndWhite: true })
+        expect([...grey]).toEqual([...expected])
+    })
+
+    it('keeps brighter tones at least as bright when highlights are pulled far down', () => {
+        const greys = Array.from({ length: 128 }, (_, index) => 128 + index)
+        const pixels = new Uint8ClampedArray(greys.flatMap((value) => [value, value, value, 255]))
+        for (const [exposure, highlights, others, darkest = 90] of [
+            [1.5, -100], [1, -100], [2, -60], [0, -100],
+            [1, -100, { whites: -50 }], [1.5, -100, { whites: -100 }, 60], [1.5, -100, { shadows: -50 }],
+            [1, -100, { blacks: 50 }], [3, -80, { whites: -60, shadows: -40, blacks: 30 }, 40],
+        ]) {
+            const output = processImagePixels(pixels, greys.length, 1, { ...freshAdjustments(), exposure, highlights, ...others })
+            const values = greys.map((_, index) => output[index * 4])
+            // Below white, pulling several sliders may bend the curve by a hair.
+            expect(values.every((value, index) => value >= Math.max(...values.slice(0, index + 1)) - (others ? 3 : 0))).toBe(true)
+            expect(values[0]).toBeGreaterThan(darkest)
+        }
+    })
+
+    it('keeps black and white apart when the light sliders are pulled to opposite ends', () => {
+        const greys = Array.from({ length: 256 }, (_, value) => value)
+        const pixels = new Uint8ClampedArray(greys.flatMap((value) => [value, value, value, 255]))
+        for (const light of [
+            { highlights: -100, shadows: 100 },
+            { highlights: -100, shadows: 100, whites: -50, blacks: 50 },
+            { highlights: -100, shadows: 100, whites: -100, blacks: 100 },
+        ]) {
+            const output = processImagePixels(pixels, 256, 1, { ...freshAdjustments(), ...light })
+            expect(output[255 * 4] - output[0]).toBeGreaterThan(40)
+        }
+        // Everything milder, and every film look, comes out as it is set.
+        const mild = { ...freshAdjustments(), highlights: -80, shadows: 80 }
+        for (const settings of [mild, ...Object.values(BUILT_IN_PRESETS)]) expect(keepTonalRange(settings)).toBe(settings)
     })
 
     it('copies untouched pixels exactly and reports bounded processing progress', () => {

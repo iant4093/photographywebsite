@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router'
 import { fetchAlbum, requestAlbumMediaDownload, requestAlbumZip } from '../utils/api'
 import { useAuth } from '../context/auth'
-import { motion } from 'framer-motion'
 import ProgressiveImage from '../components/ProgressiveImage'
 import VideoLightbox from '../components/VideoLightbox'
 import { rememberLightboxTrigger } from '../utils/lightboxOrigin'
@@ -10,6 +9,7 @@ import { takeVideoNavigation } from '../utils/lightboxNavigation'
 import AlbumQrCode from '../components/AlbumQrCode'
 import AlbumHeader from '../components/AlbumHeader'
 import AlbumShareButton from '../components/AlbumShareButton'
+import AlbumTitle from '../components/AlbumTitle'
 import ExploreMoreAlbums from '../components/ExploreMoreAlbums'
 import {
     mediaFileName,
@@ -207,50 +207,32 @@ function VideoGalleryContent({ albumId }) {
         }
     }
 
-    const pageVariants = {
-        initial: { opacity: 0 },
-        animate: { opacity: 1, transition: { duration: 0.4, ease: "easeOut" } },
-        exit: { opacity: 0, transition: { duration: 0.3, ease: "easeIn" } }
-    }
-
     if (loading) {
         return (
-            <motion.div
-                variants={pageVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
+            <div
                 data-route-loading=""
-                className="max-w-7xl mx-auto px-6 flex justify-center py-32"
+                className="animate-[fade-in_0.4s_ease-out] max-w-7xl mx-auto px-6 flex justify-center py-32"
             >
                 <div className="w-10 h-10 border-3 border-amber border-t-transparent rounded-full animate-spin" />
-            </motion.div>
+            </div>
         )
     }
 
     if (!album) {
         return (
-            <motion.div
+            <div
                 data-route-gallery-error=""
-                variants={pageVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                className="max-w-7xl mx-auto px-6 py-12 text-center text-warm-gray"
+                className="animate-[fade-in_0.4s_ease-out] max-w-7xl mx-auto px-6 py-12 text-center text-warm-gray"
             >
                 <p>{loadError || 'Failed to load video album. It may not exist or be private.'}</p>
                 <button onClick={handleBack} className="mt-4 text-amber hover:underline">Go Back</button>
-            </motion.div>
+            </div>
         )
     }
 
     return (
-        <motion.div
-            variants={pageVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            className="linen-album-page linen-gallery-page max-w-7xl mx-auto px-6 py-12 pt-[100px]"
+        <div
+            className="animate-[fade-in_0.4s_ease-out] linen-album-page linen-gallery-page max-w-7xl mx-auto px-6 py-12 pt-[100px]"
         >
             {/* Gallery View Header */}
             <button
@@ -357,6 +339,7 @@ function VideoGalleryContent({ albumId }) {
                 })}
             </div>
 
+            <AlbumTitle album={album} />
             <ExploreMoreAlbums album={album} mediaType="video" />
 
             {/* Video Lightbox Player */}
@@ -367,6 +350,6 @@ function VideoGalleryContent({ albumId }) {
                     shareUrl={album.visibility === 'public'
                         ? video => shareUrlForAlbumVideo(albumHandle({ ...album, albumId }), mediaId(video)) : undefined} />
             )}
-        </motion.div>
+        </div>
     )
 }

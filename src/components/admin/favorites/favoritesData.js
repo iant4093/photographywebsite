@@ -1,8 +1,21 @@
 import { useCallback, useRef, useState } from 'react'
-import { fetchAlbumMediaPage } from '../../../utils/api'
+import { fetchAlbumMediaPage, fetchAlbumsFiltered } from '../../../utils/api'
 import { updateImageThumbnail } from '../../../utils/adminApi'
 
-export const FAVORITE_ALBUMS_QUERY = { visibility: 'all', type: 'photo', favorites: '1', limit: 100 }
+const FAVORITE_ALBUMS_QUERY = { visibility: 'all', type: 'photo', favorites: '1', limit: 100 }
+
+// Each finished save cancels a list that is still loading, because it may be out
+// of date. Ask again until the saves are through.
+const LIST_ATTEMPTS = 10
+export async function fetchFavoriteAlbums(getIdToken, isCurrent) {
+    for (let attempt = 1; ; attempt += 1) {
+        try {
+            return await fetchAlbumsFiltered({ ...FAVORITE_ALBUMS_QUERY }, await getIdToken())
+        } catch (error) {
+            if (error?.name !== 'AbortError' || attempt === LIST_ATTEMPTS || !isCurrent()) throw error
+        }
+    }
+}
 
 export const mediaKey = (item) => item?.rawKey || item?.key || ''
 

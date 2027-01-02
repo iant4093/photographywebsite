@@ -118,15 +118,15 @@ def _advance(table, cognito, pool, subject, operation, context, request=None, ev
         if same and pending.get('phase') == 'complete':
             return _finish(table, key, subject, pending)
         if not same or pending.get('phase') == 'rejected':
-            # An explicit retry may retry a rejected request, but cannot reset
-            # its age bound. Correcting the address creates a new operation.
+            # An explicit retry keeps a rejected request's age bound for a day,
+            # then starts over. Correcting the address creates a new operation.
             clock = {name:pending[name] for name in ('continuationStartedAt', 'scheduledUntil')
                      if same and name in pending}
+            if clock and cleanup_work.time.time() - int(clock.get('continuationStartedAt', 0)) >= 86400:
+                clock = {}
             pending = {'operation':operation, 'id':operation, 'subject':subject,
                 'username':username, 'oldEmail':old_email, 'newEmail':new_email,
                 'phase':'pin', 'position':0, 'updated':0, 'audit':cleanup_work.audit_context(event), **clock}
-            if clock and cleanup_work.time.time() - int(clock.get('continuationStartedAt', 0)) >= 86400:
-                raise MediaMutationBusy('This request expired. Reload the user list and review the change.')
         if pending['phase'] == 'pending':
             # Upgrade a legacy receipt using a fresh consistent scan. Pinning is
             # idempotent, including when Cognito already accepted the change.
@@ -153,7 +153,8 @@ def _advance(table, cognito, pool, subject, operation, context, request=None, ev
             if phase in {'pin', 'sync'}:
                 if 'page' not in pending:
                     args = {'ConsistentRead':True, 'Limit':25, 'ProjectionExpression':'albumId',
-                        'FilterExpression':Attr('ownerSub').eq(subject) | (Attr('ownerSub').not_exists() & Attr('ownerEmail').eq(old_email))}
+                        'FilterExpression':Attr('ownerSub').eq(subject) | (Attr('ownerSub').not_exists() & Attr('ownerEmail').eq(old_email))
+                            | Attr('trashedFrom.ownerSub').eq(subject)}
                     if pending.get('cursor'):
                         args['ExclusiveStartKey'] = pending['cursor']
                     page = table.scan(**args)
@@ -179,9 +180,18 @@ def _advance(table, cognito, pool, subject, operation, context, request=None, ev
                                 ConditionExpression='attribute_exists(albumId) AND attribute_not_exists(ownerSub) AND ownerEmail = :oldEmail',
                                 ExpressionAttributeValues={':subject':subject, ':oldEmail':old_email})
                         else:
-                            table.update_item(Key={'albumId':album_id}, UpdateExpression='SET ownerEmail = :newEmail',
-                                ConditionExpression='attribute_exists(albumId) AND ownerSub = :subject',
-                                ExpressionAttributeValues={':subject':subject, ':newEmail':new_email})
+                            values = {':subject':subject, ':newEmail':new_email}
+                            try:
+                                table.update_item(Key={'albumId':album_id}, UpdateExpression='SET ownerEmail = :newEmail',
+                                    ConditionExpression='attribute_exists(albumId) AND ownerSub = :subject',
+                                    ExpressionAttributeValues=values)
+                            except ClientError as error:
+                                if not _conditional_failure(error):
+                                    raise
+                                # An album in Recently deleted keeps its owner here.
+                                table.update_item(Key={'albumId':album_id}, UpdateExpression='SET trashedFrom.ownerEmail = :newEmail',
+                                    ConditionExpression='attribute_exists(albumId) AND trashedFrom.ownerSub = :subject',
+                                    ExpressionAttributeValues=values)
                             # Position and count are committed together. Repeating
                             # an interrupted write does not increment twice.
                             pending['updated'] += 1

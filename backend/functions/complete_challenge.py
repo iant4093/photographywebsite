@@ -94,7 +94,7 @@ def handler(event, context):
         # A passkey assertion cannot be guessed, and the step follows a
         # Turnstile-checked /login within Cognito's three-minute session, so
         # it skips a second CAPTCHA (which would interrupt the passkey prompt).
-        # Both rate limits below still apply.
+        # The address limit below still applies.
         needs_turnstile = challenge_name != "WEB_AUTHN"
         token = (
             require_string(body.get("turnstileToken"), "turnstileToken", maximum=4096)
@@ -129,7 +129,13 @@ def handler(event, context):
             return error_response(403, "Security verification failed", code="captcha_failed")
         # Account quota stays behind Turnstile: unverified traffic must not be
         # able to lock a known email out of sign-in or probe its block state.
-        if not check_rate_limit(email, "login_challenge_user", 5, 600, fail_closed=True):
+        # The passkey step has no Turnstile, so it counts per sign-in session
+        # and never uses up the code tries of the email it names.
+        quota = (
+            (email, "login_challenge_user") if needs_turnstile
+            else (session, "login_challenge_session")
+        )
+        if not check_rate_limit(*quota, 5, 600, fail_closed=True):
             _audit(event, context, "denied", "rate_limited_user", challenge_name)
             return error_response(429, "Too many attempts. Please try again later.", code="rate_limited")
 

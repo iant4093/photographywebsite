@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { COLOR_CHANNELS, freshAdjustments, freshGeometry, sanitizeAdjustments, sanitizeGeometry } from '../editor/adjustments'
 import { BUILT_IN_PRESETS, applyPreset, parseSettings, serializeSettings } from '../editor/presets'
-import { canvasToBlob, cropForAspect, drawGeometry, drawGeometryAtSize, fittedGeometryDimensions, outputDimensions } from '../editor/canvas'
+import { canvasToBlob, clampedPixels, cropForAspect, drawGeometry, drawGeometryAtSize, fittedGeometryDimensions, outputDimensions } from '../editor/canvas'
 import { decodeStandardFile, makePreviewSource } from '../editor/standardDecoder'
 import { decodeRawFile, isRawFile } from '../editor/rawDecoder'
 import { clearEditorSession, loadEditorSession, saveEditorSource, saveEditorState } from '../editor/sessionStore'
@@ -11,7 +11,7 @@ import { ColorWheel, ToneCurve } from '../editor/DirectControls'
 import { anchoredPan } from '../editor/directControlMath'
 import { createLivePreviewRenderer } from '../editor/livePreviewRenderer'
 import { workerRequest } from '../editor/workerClient'
-import './Explore.css'
+import './ExploreShared.css'
 import './Editor.css'
 import '../components/DisclosureMotion.css'
 
@@ -133,7 +133,7 @@ function createCanvasFromPixels(pixels, width, height) {
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
-    canvas.getContext('2d', { alpha: false }).putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0)
+    canvas.getContext('2d', { alpha: false }).putImageData(new ImageData(clampedPixels(pixels), width, height), 0, 0)
     return canvas
 }
 
@@ -229,6 +229,7 @@ export default function Editor() {
     const viewportSizeRef = useRef({ width: 1, height: 1 })
     const panStartRef = useRef(null)
     const suppressImageClickRef = useRef(false)
+    const pressedImageRef = useRef(false)
     const liveEditStartRef = useRef(null)
     const openGenerationRef = useRef(0)
     const decodeControllerRef = useRef(null)
@@ -334,26 +335,33 @@ export default function Editor() {
     }, [adjustments, geometry, snapshot])
 
     const beginLiveEdit = useCallback(() => {
-        if (!liveEditStartRef.current) liveEditStartRef.current = snapshot()
+        if (!liveEditStartRef.current) liveEditStartRef.current = { snapshot: snapshot(), saved: false }
         setIsLiveEditing(true)
     }, [snapshot])
 
-    const updateAdjustmentsLive = useCallback((nextAdjustments) => {
-        setAdjustments(sanitizeAdjustments(nextAdjustments))
-    }, [])
-
-    const finishLiveEdit = useCallback(() => {
-        setIsLiveEditing(false)
-        if (!liveEditStartRef.current) return
-        const startingSnapshot = liveEditStartRef.current
-        liveEditStartRef.current = null
-        setHistory((items) => [...items.slice(-39), startingSnapshot])
+    // The first change makes the undo step; touching a slider without moving it makes none.
+    const saveLiveEditStart = useCallback(() => {
+        const edit = liveEditStartRef.current
+        if (!edit || edit.saved) return
+        edit.saved = true
+        setHistory((items) => [...items.slice(-39), edit.snapshot])
         setFuture([])
     }, [])
 
-    const updateGeometryLive = useCallback((nextGeometry) => {
-        setGeometry(sanitizeGeometry(nextGeometry))
+    const updateAdjustmentsLive = useCallback((nextAdjustments) => {
+        saveLiveEditStart()
+        setAdjustments(sanitizeAdjustments(nextAdjustments))
+    }, [saveLiveEditStart])
+
+    const finishLiveEdit = useCallback(() => {
+        setIsLiveEditing(false)
+        liveEditStartRef.current = null
     }, [])
+
+    const updateGeometryLive = useCallback((nextGeometry) => {
+        saveLiveEditStart()
+        setGeometry(sanitizeGeometry(nextGeometry))
+    }, [saveLiveEditStart])
 
     useEffect(() => {
         if (!isLiveEditing) return undefined
@@ -848,6 +856,9 @@ export default function Editor() {
     const pasteSettings = async () => {
         try {
             const settings = parseSettings(await navigator.clipboard.readText())
+            const { aspect } = settings.geometry
+            // A ratio's crop is stored as shares of the photo it came from.
+            if (source && aspect !== 'free') settings.geometry.crop = cropForAspect(source.width, source.height, aspect)
             commit(settings.adjustments, settings.geometry)
             setStatus('Settings pasted')
         } catch (clipboardError) { setError(clipboardError.message) }
@@ -878,6 +889,8 @@ export default function Editor() {
             const dimensions = outputDimensions(source.width, source.height, geometry, { mode: exportOptions.resizeMode, value: exportOptions.size })
             const output = document.createElement('canvas')
             drawGeometry(processed, output, geometry, dimensions.width, dimensions.height)
+            processed.width = 0
+            processed.height = 0
             setExportState({ active: true, progress: 90, label: 'Encoding file' })
             const type = `image/${exportOptions.format}`
             const blob = await canvasToBlob(output, type, exportOptions.quality / 100)
@@ -1095,6 +1108,7 @@ export default function Editor() {
                         onPointerDown={(event) => {
                             if (!source) return
                             const isImage = event.target instanceof Element && Boolean(event.target.closest('.editor-canvas-transform'))
+                            pressedImageRef.current = isImage
                             if (!isImage) return
                             panStartRef.current = { x: event.clientX, y: event.clientY, pan, moved: false, isImage }
                             if (zoom !== 'fit') setIsPanning(true)
@@ -1123,6 +1137,17 @@ export default function Editor() {
                             suppressImageClickRef.current = false
                             setIsPanning(false)
                         }}
+                        // Chrome sends the click to the stage, which captured the
+                        // pointer, and other browsers to the photo inside it.
+                        onClick={(event) => {
+                            if (!source || !(pressedImageRef.current || event.target.closest('.editor-canvas-transform'))) return
+                            pressedImageRef.current = false
+                            if (suppressImageClickRef.current) {
+                                suppressImageClickRef.current = false
+                                return
+                            }
+                            toggleImageZoom(event.clientX, event.clientY)
+                        }}
                     >
                         {!source ? (
                             <button type="button" className="editor-dropzone" onClick={() => fileInputRef.current?.click()}>
@@ -1141,13 +1166,6 @@ export default function Editor() {
                                     marginLeft: `${displaySize.width / -2}px`,
                                     marginTop: `${displaySize.height / -2}px`,
                                     transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
-                                }}
-                                onClick={(event) => {
-                                    if (suppressImageClickRef.current) {
-                                        suppressImageClickRef.current = false
-                                        return
-                                    }
-                                    toggleImageZoom(event.clientX, event.clientY)
                                 }}
                             >
                                 <canvas ref={afterCanvasRef} className="editor-image-canvas" aria-label="Edited photo preview" />

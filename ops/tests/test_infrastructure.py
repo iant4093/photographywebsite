@@ -16,8 +16,6 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ops"))
 import tag_existing_media  # noqa: E402
-import backfill_album_owner_sub  # noqa: E402
-import backfill_legacy_media_prefix  # noqa: E402
 import cloudfront_frontend  # noqa: E402
 TEMPLATE = (ROOT / "backend" / "template.yaml").read_text(encoding="utf-8")
 MAKEFILE = (ROOT / "backend" / "Makefile").read_text(encoding="utf-8")
@@ -217,15 +215,15 @@ stage = processed["Resources"]["ApiStage"]["Properties"]
 assert stage["DefaultRouteSettings"]["DetailedMetricsEnabled"] is False
 throttles = stage["RouteSettings"]
 expected_throttles = {
-    "POST /login": (2, 10),
-    "POST /login/challenge": (2, 10),
-    "POST /contact": (2, 10),
-    "POST /albums/{albumId}/zip": (5, 20),
-    "POST /shared/{shareCode}/zip": (5, 20),
-    "POST /albums/{albumId}/download-url": (5, 20),
-    "POST /shared/{shareCode}/download-url": (5, 20),
-    "POST /albums/{albumId}/original-comparison": (5, 20),
-    "POST /shared/{shareCode}/original-comparison": (5, 20),
+    "POST /login": (20, 40),
+    "POST /login/challenge": (20, 40),
+    "POST /contact": (20, 40),
+    "POST /albums/{albumId}/zip": (20, 40),
+    "POST /shared/{shareCode}/zip": (20, 40),
+    "POST /albums/{albumId}/download-url": (20, 40),
+    "POST /shared/{shareCode}/download-url": (20, 40),
+    "POST /albums/{albumId}/original-comparison": (20, 40),
+    "POST /shared/{shareCode}/original-comparison": (20, 40),
     "POST /analytics/events": (10, 25),
     "GET /public/explore": (5, 15),
 }
@@ -628,9 +626,12 @@ class DataProtectionTests(unittest.TestCase):
 
     def test_protected_media_signers_have_get_object_and_exact_range_cors(self) -> None:
         for logical_id in (
-            "GetAlbumsFunction", "GetAlbumFunction", "GetSharedAlbumFunction", "UpdateAlbumFunction"
+            "GetAlbumsFunction", "GetAlbumFunction", "GetSharedAlbumFunction", "UpdateAlbumFunction",
+            "DeleteImagesFunction",
         ):
             self.assertIn("s3:GetObject", resource_block(logical_id))
+        # S3 answers GetObjectAttributes only to a role that may read the object.
+        self.assertRegex(resource_block("GetUploadUrlFunction"), r"- s3:GetObject\n")
         bucket = resource_block("ImagesBucket")
         self.assertIn("AllowedOrigins:\n              - !Ref FrontendUrl", bucket)
         self.assertIn(
@@ -1348,87 +1349,6 @@ class IdentityAndSecretTests(unittest.TestCase):
 
 
 class MigrationAndPackagingTests(unittest.TestCase):
-    def test_legacy_prefix_backfill_accepts_valid_single_segment_record(self) -> None:
-        album_id = "22222222-2222-4222-8222-222222222222"
-        prefix = "albums/summer-portraits-a1b2c3d4/"
-        albums = [{
-            "albumId": {"S": album_id},
-            "s3Prefix": {"S": prefix},
-            "coverImageUrl": {"S": prefix + "original/cover.jpg"},
-            "coverThumbKey": {"S": prefix + "thumbnail/cover.jpg"},
-            "images": {"L": [{"M": {
-                "rawKey": {"S": prefix + "original/photo.jpg"},
-                "thumbKey": {"S": prefix + "thumbnail/photo.jpg"},
-                "hlsUrl": {"S": prefix + "original/photo_hls/photo.m3u8"},
-            }}]},
-        }]
-        candidates, counts = backfill_legacy_media_prefix.build_backfill_plan(albums)
-        self.assertEqual(candidates, [(album_id, prefix)])
-        self.assertEqual(sum(counts.values()), 0)
-
-    def test_legacy_prefix_backfill_refuses_duplicates_and_cross_prefix_keys(self) -> None:
-        prefix = "albums/shared-prefix/"
-        albums = [
-            {"albumId": {"S": "11111111-1111-4111-8111-111111111111"}, "s3Prefix": {"S": prefix}},
-            {"albumId": {"S": "22222222-2222-4222-8222-222222222222"}, "s3Prefix": {"S": prefix}},
-            {
-                "albumId": {"S": "33333333-3333-4333-8333-333333333333"},
-                "s3Prefix": {"S": "albums/third/"},
-                "images": {"L": [{"M": {"rawKey": {"S": "albums/foreign/photo.jpg"}}}]},
-            },
-        ]
-        candidates, counts = backfill_legacy_media_prefix.build_backfill_plan(albums)
-        self.assertEqual(candidates, [])
-        self.assertEqual(counts["duplicatePrefixCount"], 2)
-        self.assertEqual(counts["crossPrefixMediaKeyCount"], 1)
-
-    def test_legacy_prefix_backfill_paginates_scan(self) -> None:
-        pages = [
-            {"Items": [{"albumId": {"S": "one"}}], "LastEvaluatedKey": {"albumId": {"S": "one"}}},
-            {"Items": [{"albumId": {"S": "two"}}]},
-        ]
-        with patch.object(backfill_legacy_media_prefix, "aws_json", side_effect=pages) as mocked:
-            items = backfill_legacy_media_prefix.scan_all("table", None, "region")
-        self.assertEqual([item["albumId"]["S"] for item in items], ["one", "two"])
-        self.assertIn("--exclusive-start-key", mocked.call_args_list[1].args[0])
-
-    def test_legacy_prefix_plan_digest_is_stable_and_plan_bound(self) -> None:
-        first = [
-            ("22222222-2222-4222-8222-222222222222", "albums/two/"),
-            ("11111111-1111-4111-8111-111111111111", "albums/one/"),
-        ]
-        self.assertEqual(
-            backfill_legacy_media_prefix.plan_digest(first),
-            backfill_legacy_media_prefix.plan_digest(list(reversed(first))),
-        )
-        changed = [*first[:-1], (first[-1][0], "albums/changed/")]
-        self.assertNotEqual(
-            backfill_legacy_media_prefix.plan_digest(first),
-            backfill_legacy_media_prefix.plan_digest(changed),
-        )
-
-    def test_owner_backfill_uuid_validation(self) -> None:
-        value = "11111111-1111-4111-8111-111111111111"
-        self.assertEqual(backfill_album_owner_sub.valid_uuid(value), value)
-        self.assertIsNone(backfill_album_owner_sub.valid_uuid("not-a-uuid"))
-        self.assertIsNone(backfill_album_owner_sub.valid_uuid(""))
-        self.assertIsNone(backfill_album_owner_sub.valid_uuid(None))
-
-    def test_owner_backfill_builds_safe_private_candidate(self) -> None:
-        album_id = "22222222-2222-4222-8222-222222222222"
-        subject = "11111111-1111-4111-8111-111111111111"
-        email = "person\u0040example.test"
-        albums = [{
-            "albumId": {"S": album_id},
-            "ownerEmail": {"S": email},
-            "visibility": {"S": "private"},
-            "status": {"S": "active"},
-        }]
-        users = [{"Attributes": [{"Name": "email", "Value": email}, {"Name": "sub", "Value": subject}]}]
-        candidates, counts = backfill_album_owner_sub.build_backfill_plan(albums, users)
-        self.assertEqual(candidates, [(album_id, subject)])
-        self.assertEqual(sum(counts.values()), 0)
-
     def test_tag_migration_paginates_dynamodb_scan(self) -> None:
         pages = [
             {"Items": [{"albumId": {"S": "one"}}], "LastEvaluatedKey": {"albumId": {"S": "one"}}},
@@ -1538,8 +1458,6 @@ class MigrationAndPackagingTests(unittest.TestCase):
 
     def test_operational_mutations_are_dry_run_by_default(self) -> None:
         for name in (
-            "backfill_album_owner_sub.py",
-            "backfill_legacy_media_prefix.py",
             "cloudfront_frontend.py",
             "dns_hardening.py",
             "set_lambda_log_retention.py",

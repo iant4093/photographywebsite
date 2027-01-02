@@ -975,8 +975,10 @@ token. The room keeps a visitor's ID when that ID is free.
   (`true`, `false`, or `not-configured`). The `multiplayer-coverage` and
   `multiplayer-artifact-budget` artifacts are kept for 30 days.
 
-The worker logs no visitor data. Client addresses are only ever handled as
-truncated hashes.
+The worker code logs no visitor data and handles client addresses only as
+truncated hashes. Cloudflare's own invocation logs are on for the sampled 10%.
+They include request headers, so they can hold client IP addresses for up to
+7 days. The privacy page says so.
 
 ## Failure modes
 

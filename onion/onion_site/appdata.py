@@ -223,7 +223,7 @@ def explore_options():
         mode: read_constant(page, name)
         for mode, name in (("color", "COLOR_OPTIONS"), ("time", "TIME_OPTIONS"), ("season", "SEASON_OPTIONS"))
     }
-    # The exposure list also holds functions, so read only its text.
+    # The exposure list shares its file with functions, so read only its text.
     exposure = _source("src/utils/exposure.js")
     options["exposure"] = []
     for group, label, body in re.findall(r"id: '(\w+)',\s+label: '([^']+)',.*?options: \[(.*?)\n        \]", exposure, re.DOTALL):
