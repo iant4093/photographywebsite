@@ -1123,12 +1123,11 @@ function updateVisibleGroupMatrices(force) {
 // Draws a closed room once into a single pixel, one new shader program per
 // step (museumWarmDraw): all sixteen in one frame stood the gallery still for
 // most of a second as a visitor set off. `step` returns true once it is done.
-// `only` picks among its objects.
-function createMuseumRoomWarmup(gl, scene, camera, room, only = () => true) {
+function createMuseumRoomWarmup(gl, scene, camera, room) {
     const interior = scene.getObjectByName(`museum-interior-${room.id}`)
     const objects = []
     interior?.traverse(object => {
-        if ((object.isMesh || object.isPoints || object.isLine || object.isSprite) && only(object)) objects.push(object)
+        if (object.isMesh || object.isPoints || object.isLine || object.isSprite) objects.push(object)
     })
     if (!objects.length) return { step: () => true, heavy: () => false, idle: () => false, cancel() {} }
     const warmCamera = camera.clone()
@@ -1160,8 +1159,6 @@ const WARM_ROOM_WITHIN = 13
 // What of a frame may go into steps while they are waited for.
 const HURRY_MS = 5
 const STANDS_STILL = 0.25
-// Lit by the lamps, which is what makes a shader dear, and never asked for yet.
-const isUnbuilt = (gl, object) => object.isMesh && [object.material].flat().some(material => material?.isMeshStandardMaterial && !gl.properties.get(material).currentProgram)
 // What a step of a warmup may keep the graphics side busy with: a new shader or a large picture.
 const isHeavy = draw => draw.fresh > 0 || draw.sent
 // The hall's shadow map stays as it is: a warmup's draws only sample it.
@@ -6218,6 +6215,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     // round, is there (onViewReady). Then what is hidden: the cat, a wheelchair's
     // flames, a few shaders to a frame; the rooms come after, behind their curtains.
     const restOfScene = useRef(null)
+    const [viewReady, setViewReady] = useState(false)
     useEffect(() => {
         if (!sceneReady) return undefined
         const stop = new AbortController()
@@ -6233,19 +6231,14 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             const around = [...covered, ...museumFirstView(scene, camera).behind]
             gl.compile(museumPartOfScene(scene, around), camera)
             await drawOnce(around)
-            if (cancelled()) return
-            // The room behind the first door is up by now, and somebody who sets off
-            // at once is there in seconds. The one or two materials only a room has
-            // hold up a frame for a tenth of a second each: here nobody sees it.
-            const next = layout.rooms.find(room => scene.getObjectByName(`museum-interior-${room.id}`))
-            if (next) {
-                const interior = scene.getObjectByName(`museum-interior-${next.id}`)
-                sharePrograms(interior)
-                const lit = []
-                interior.traverse(object => { if (isUnbuilt(gl, object)) lit.push(object) })
-                gl.compile(museumPartOfScene(scene, lit), camera)
-                const chosen = new Set(lit)
-                await warmInFrames(() => createMuseumRoomWarmup(gl, scene, camera, next, object => chosen.has(object)), stop.signal, { hurry: true })
+            // (Only whoever comes back to where they stood has rooms already: there they are.)
+            for (const room of layout.rooms) {
+                const interior = cancelled() ? null : scene.getObjectByName(`museum-interior-${room.id}`)
+                if (!interior) continue
+                const inside = []
+                interior.traverse(object => inside.push(object))
+                gl.compile(museumPartOfScene(scene, inside), camera)
+                await warmInFrames(() => createMuseumRoomWarmup(gl, scene, camera, room), stop.signal, { hurry: true })
             }
             if (cancelled()) return
             museumCovered.show()
@@ -6253,6 +6246,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             if (!touchMode) await chooseMuseumSharpness(gl, scene, camera, { pace: refresh, cancelled })
             if (cancelled()) return
             onViewReady()
+            setViewReady(true)
             // (A room may have come up meanwhile.)
             sharePrograms(scene)
             const { hidden } = museumFirstView(scene, camera)
@@ -6263,6 +6257,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             // Whatever is left builds as it comes into view.
             museumCovered.show()
             onViewReady()
+            setViewReady(true)
         })
         return () => {
             stop.abort()
@@ -6300,11 +6295,12 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         pendingRoomWarmup.current()
     })
     const preparationFailed = useCallback(() => onRendererStatus?.('restart'), [onRendererStatus])
-    // (From behind the start screen on: most of it is done before the first step.)
-    const prepareNearby = sceneReady && !wing && !portalBusy
+    // (From behind the start panel on: most of it is done before the first step. Any
+    // sooner, and everybody waits for it.)
+    const prepareNearby = viewReady && !wing && !portalBusy
     const preparedRooms = useMuseumPreparation({
         rooms: layout.rooms,
-        initialIds: controlsEnabled.activeRoomIds,
+        initialIds: controlsEnabled.builtRoomIds,
         nearbyIds: controlsEnabled.activeRoomIds,
         enabled: prepareNearby,
         busy: museumInteractionIsBusy,
@@ -6830,17 +6826,19 @@ export default function ImmersiveGalleryDesktop() {
     const developmentPerf = import.meta.env.DEV && previewParams?.get('museum-perf') === '1'
     const roomPreviewModes = useMemo(() => ['skylight', 'room', 'inspect', 'portal', 'end', 'join', 'plaques', 'arch', 'sign', 'plant'], [])
     const visualPreview = import.meta.env.DEV && ['lobby', 'hall', 'entrance', 'reception', 'display', 'sculpture', ...roomPreviewModes].includes(previewMode)
-    const initialActiveRoomIds = useMemo(
-        () => initialMuseumRoomIds(
+    // Whoever comes back to where they stood finds the rooms there built. Anybody
+    // else starts out in the lobby: theirs come behind the start screen, one at a
+    // time and got ready as they should be (useMuseumPreparation).
+    const [initialActiveRoomIds, roomsReturnedTo] = useMemo(() => {
+        const back = tabStorage.getItem(RETURN_KEY) === 'true'
+        const ids = initialMuseumRoomIds(
             layout,
-            tabStorage.getItem(RETURN_KEY) === 'true'
-                ? safeSessionPosition(layout)
-                : { x: layout.spawn[0], z: layout.spawn[2] },
+            back ? safeSessionPosition(layout) : { x: layout.spawn[0], z: layout.spawn[2] },
             touchMode ? 15 : 20,
             1,
-        ),
-        [layout, touchMode],
-    )
+        )
+        return [ids, back ? ids : []]
+    }, [layout, touchMode])
     const previewRoomId = visualPreview && roomPreviewModes.includes(previewMode)
         ? layout.rooms[previewRoomIndex]?.id
         : null
@@ -7024,7 +7022,8 @@ export default function ImmersiveGalleryDesktop() {
         locked,
         activeRoomId: renderedActiveRoomId,
         activeRoomIds: renderedActiveRoomIds,
-    }), [locked, renderedActiveRoomId, renderedActiveRoomIds])
+        builtRoomIds: visualPreview ? previewRoomIds : activeRoomIds ?? roomsReturnedTo,
+    }), [activeRoomIds, locked, previewRoomIds, renderedActiveRoomId, renderedActiveRoomIds, roomsReturnedTo, visualPreview])
     const motionSuppressed = reducedMotion && !motionOverride
     // The M map of the space the visitor is in (MuseumMap reads the camera and visitors through mapThree).
     const mapThree = useRef(null)
