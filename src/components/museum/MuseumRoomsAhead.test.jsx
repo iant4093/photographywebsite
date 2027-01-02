@@ -55,11 +55,27 @@ describe('the rooms behind an album’s photographs', () => {
         expect(at.loads).toEqual(['reef', 'zen'])
     })
 
-    it('wait for somebody who walks, or who stands at a photograph', async () => {
+    it('on the move, are only what they are walking up to', async () => {
+        at.camera.position.z = 6
+        render(<MuseumRoomsAhead wing={wing} />)
+        // Down the room, two metres a second, and looking round at its end.
+        const walk = window.setInterval(() => { museumMoved(); at.camera.position.z = Math.max(1.5, at.camera.position.z - 0.1) }, 50)
+        await vi.advanceTimersByTimeAsync(1200)
+        expect(at.loads).toEqual([])
+        await vi.advanceTimersByTimeAsync(600)
+        expect(at.loads).toEqual(['reef'])
+        await vi.advanceTimersByTimeAsync(3000)
+        window.clearInterval(walk)
+        expect(at.loads).toEqual(['reef'])
+    })
+
+    it('wait for somebody who wanders, or who stands at a photograph', async () => {
+        at.camera.position.z = 2
         render(<MuseumRoomsAhead wing={wing} />)
         const walk = window.setInterval(museumMoved, 50)
         await vi.advanceTimersByTimeAsync(3000)
         window.clearInterval(walk)
+        at.camera.position.z = 0
         museumTaken('photograph', true)
         await vi.advanceTimersByTimeAsync(3000)
         expect(at.loads).toEqual([])

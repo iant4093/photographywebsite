@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_SKY_STATE } from '../../utils/museumGallerySky'
+import { useWorldFrame } from './useWorldFrame'
 
 // The gallery's base lights follow the time of day: brighter and cooler by
 // day, a little darker and warmer at night when the lamps carry the room.
@@ -18,7 +18,7 @@ export function useMuseumDaylightRig(base) {
         ground: new THREE.Color(base.ground),
         directional: new THREE.Color(base.directionalColor),
     }), [base.ambientColor, base.sky, base.ground, base.directionalColor])
-    useFrame(() => {
+    useWorldFrame(() => {
         const state = MUSEUM_SKY_STATE
         const flicker = state.flicker ?? 1
         const fill = ambient.current
@@ -47,7 +47,7 @@ export function useMuseumDaylightRig(base) {
 // Returns the light's ref.
 export function useMuseumLampLight(intensity, roomId) {
     const light = useRef(null)
-    useFrame(() => {
+    useWorldFrame(() => {
         const lamp = light.current
         if (!lamp) return
         const presence = MUSEUM_SKY_STATE.presence.get(roomId) ?? 0

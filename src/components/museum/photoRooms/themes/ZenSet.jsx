@@ -12,7 +12,7 @@ import { detailed } from './roomSurfaces'
 import { shrubCards, sprigTexture } from './treeCards'
 import { ZEN_AIR, windyFoliage } from './forestFoliage'
 import { SEASON, paleTexture } from './forestSeasons'
-import { prebuildWhenIdle } from './roomPrebuild'
+import { piece, prebuildWhenIdle } from './roomPrebuild'
 import { filmMaterial } from './filmLooks'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 
@@ -180,16 +180,14 @@ export function ShishiOdoshi({ obstacle, active, bamboo, stoneMaterial }) {
 
 // Built once per theme (first in idle time, below)
 // and kept, so stepping into the garden does not wait on it.
-const azaleaSets = new Map()
 
-function zenAzaleas(theme) {
-    if (!azaleaSets.has(theme.id)) azaleaSets.set(theme.id, buildAzaleas(theme))
-    return azaleaSets.get(theme.id)
-}
+const zenAzaleas = theme => piece(`zen-azaleas:${theme.id}`, () => buildAzaleas(theme))
 
-function buildAzaleas(theme) {
+function* buildAzaleas(theme) {
     const random = seeded(1717)
-    const parts = theme.obstacles.slice(16, 22).map(({ position: [x, , z], size: [w, , d] }, index) => {
+    const parts = []
+    for (const [index, { position: [x, , z], size: [w, , d] }] of theme.obstacles.slice(16, 22).entries()) {
+        yield
         asset(`azalea-${index}`)
         // Three to five rounded clouds, the biggest in the middle, inside the footprint.
         const mounds = Array.from({ length: 3 + Math.floor(random() * 3) }, (_, cloud) => {
@@ -198,8 +196,8 @@ function buildAzaleas(theme) {
             const reach = cloud ? (w / 2 - r) * (0.6 + random() * 0.4) : 0
             return [Math.cos(angle) * reach, r * (cloud ? 0.55 : 0.62), Math.sin(angle) * reach * (d / w), r]
         })
-        return shrubCards(1717 + index, mounds, { tint: index % 2 ? '#ffffff' : '#eef0e2' }).translate(x, 0, z)
-    })
+        parts.push(shrubCards(1717 + index, mounds, { tint: index % 2 ? '#ffffff' : '#eef0e2' }).translate(x, 0, z))
+    }
     if (!parts.length) return null
     const merged = mergeGeometries(parts, false)
     parts.forEach(part => part.dispose())
@@ -231,7 +229,7 @@ const bloomTexture = () => paintedTexture('zen-azalea-bloom', 512, (context, siz
 })
 
 export function Azaleas({ theme }) {
-    const geometry = useMemo(() => zenAzaleas(theme), [theme])
+    const geometry = useMemo(() => zenAzaleas(theme)(), [theme])
     const material = useMemo(() => windyFoliage(azaleaPicture(), { air: ZEN_AIR, bend: [0.05, 1.3, 0.02], through: 0.5 }, { color: new THREE.Color(...AZALEA_LIGHT[SEASON.season]) }), [])
     useLayoutEffect(() => () => material.dispose(), [material])
     return geometry && <mesh name="azaleas" geometry={geometry} material={material} />
@@ -313,4 +311,4 @@ export function Koi({ center, radius, bounds, feed, piers = [] }) {
 }
 
 // Warmed in idle time (this module is fetched ahead, on the approach).
-prebuildWhenIdle([() => zenAzaleas(museumPhotoTheme('zen'))])
+prebuildWhenIdle([zenAzaleas(museumPhotoTheme('zen'))])

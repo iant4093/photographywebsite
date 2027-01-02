@@ -3,10 +3,10 @@ import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { DRIVE_IN_ARC_Z, DRIVE_IN_ARRIVAL_ROUTE, DRIVE_IN_BAY_XS, DRIVE_IN_BOOTH, DRIVE_IN_BUILDING, DRIVE_IN_CARS, DRIVE_IN_GATE, DRIVE_IN_LAMPS, DRIVE_IN_ROWS, DRIVE_IN_SPEAKERS,
     DRIVE_IN_TABLES, DRIVE_IN_TOWER, driveInBay } from '../../../../utils/museumDriveInLot'
 import { firGeometry } from './treeCards'
-import { awayFrom, groundNoise, mergeSnow, outsideBox, snowField, snowGeometry } from './snowDrifts'
+import { awayFrom, groundNoise, mergeSnowInParts, outsideBox, snowFieldInParts, snowGeometryInParts } from './snowDrifts'
 import { rutted, trackedSnow, walked } from './winterTracks'
-import { atYearsEnd, BULBS, winterTree, present, snowman, strungLights, woundLights, wreath } from './winterFestive'
-import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { atYearsEnd, BULBS, oneByOne, winterTree, present, snowman, strungLights, woundLights, wreath } from './winterFestive'
+import { likelyRoomQuality, piece, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { SEASON, dressedBough } from './forestSeasons'
 
 // Winter at the drive-in: the night's snow over the lot, driven down to slush
@@ -67,13 +67,13 @@ const FIRS = [{ position: [22.9, -0.05, -7.4], height: 8.2 }, { position: [-23, 
 const SPREAD = 0.29
 const framed = ({ position: [x, y, z], rotationY }, [lx, ly, lz]) => [x + Math.cos(rotationY) * lx + Math.sin(rotationY) * lz, y + ly, z - Math.sin(rotationY) * lx + Math.cos(rotationY) * lz]
 
-function buildLying() {
+function* buildLying() {
     const { x: gate, half, fenceZ } = DRIVE_IN_GATE
     const { tower, stand, restrooms, left, right } = DRIVE_IN_BUILDING
     const [roadLeft, roadRight] = [gate - half - 0.5, gate + half + 0.5]
     const span = (from, to, z, depth, height, grain) => ({ position: [(from + to) / 2, 0.006, z], scale: [to - from, height, depth], grain })
     const [boothX, , boothZ] = tower.position
-    const parts = [snowGeometry([
+    const parts = [yield* snowGeometryInParts([
         // Outside, all the way to the trees.
         ...[-1, 1].map(side => ({ position: [side * 27.6, -0.03, -23], scale: [14, 0.34, 62], grain: 2.6 })),
         span(-34, 34, -54, 14.6, 0.34, 2.4), span(-34, roadLeft - 0.4, 12, 22, 0.3, 2.4), span(roadRight + 0.4, left - 0.4, 12, 22, 0.3, 2.4),
@@ -95,9 +95,8 @@ function buildLying() {
     if (SEASON.snow) {
         const [ticketX, , ticketZ] = DRIVE_IN_BOOTH.position
         parts.push(
-            ...snowman({ position: [21.75, 0.1, -4.1], turn: -1.35, scale: 1.25, scarf: '#c81e2a' }), ...snowman({ position: [21.9, 0.1, -2.7], turn: -1.75, scale: 1.0, scarf: '#1f7a4a', hat: '#5a2030' }),
-            ...snowman({ position: [21.6, 0.1, -3.35], turn: -1.55, scale: 0.6, scarf: '#e8b02a', hat: '#22456a' }),
-            ...snowman({ position: [-21.8, 0.1, -9.4], turn: 1.4, scale: 1.2, scarf: '#d02a7a' }),
+            ...yield* oneByOne(snowman, [{ position: [21.75, 0.1, -4.1], turn: -1.35, scale: 1.25, scarf: '#c81e2a' }, { position: [21.9, 0.1, -2.7], turn: -1.75, scale: 1.0, scarf: '#1f7a4a', hat: '#5a2030' },
+                { position: [21.6, 0.1, -3.35], turn: -1.55, scale: 0.6, scarf: '#e8b02a', hat: '#22456a' }, { position: [-21.8, 0.1, -9.4], turn: 1.4, scale: 1.2, scarf: '#d02a7a' }]),
             // On the building's front and the ticket booth.
             ...atYearsEnd(wreath, { position: [-4.2, 2.0, -0.12], turn: Math.PI, radius: 0.34, thick: 0.1 }), ...atYearsEnd(wreath, { position: [2.62, 2.1, -0.12], turn: Math.PI, radius: 0.24, thick: 0.07 }),
             ...atYearsEnd(wreath, { position: [ticketX + 0.2, 1.1, ticketZ - 1.02], turn: Math.PI, radius: 0.24, thick: 0.07 }),
@@ -105,7 +104,7 @@ function buildLying() {
             ...atYearsEnd(present, { position: [21.3, 0.12, -7.3], turn: 1.2, size: [0.36, 0.5, 0.36], paper: '#26408a', ribbon: '#ffd870' }),
         )
     }
-    return mergeSnow(parts)
+    return yield* mergeSnowInParts(parts)
 }
 
 const behind = (bay, distance) => [bay.x + Math.sin(bay.rotationY) * distance, bay.z + Math.cos(bay.rotationY) * distance]
@@ -162,8 +161,8 @@ export function driveInWinter(quality, puddles) {
     })
     return {
         lying,
-        field: () => prebuilt(`drivein-snow:${quality}`, () => snowField({ low: [-20.4, -46.5], high: [20.4, 0.5], fine: quality === 'high' ? 128 : 64, depth: depthOver(puddles) })),
-        solid: () => prebuilt('drivein-snow-lying', buildLying),
+        field: piece(`drivein-snow:${quality}`, () => snowFieldInParts({ low: [-20.4, -46.5], high: [20.4, 0.5], fine: quality === 'high' ? 128 : 64, depth: depthOver(puddles) })),
+        solid: piece('drivein-snow-lying', buildLying),
         prints: () => prebuilt('drivein-snow-prints', () => trackedSnow(OLD_PRINTS(), lying)),
         shed: SHED,
         ...(SEASON.snow ? { lights: () => prebuilt('drivein-festive', festiveItems) } : {}),

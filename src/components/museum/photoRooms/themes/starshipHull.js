@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { assemble, cylinder, rounded, unitCylinder } from './auroraStarshipParts'
+import { assembleInParts, cylinder, rounded, unitCylinder } from './auroraStarshipParts'
 
 // The Observation Deck's structure (StarshipTheme.jsx): I-beam ribs with
 // bolted flanges and web stiffeners, and the machinery fixed to the solid
@@ -18,7 +18,7 @@ function iBeam() {
 }
 
 // Ribs: `segments` are [a, b, z] with a and b cross-section points [x, y].
-export function ribGeometry(segments) {
+export function* ribGeometry(segments) {
     const beam = iBeam()
     // A hex bolt head a unit tall: its sides and top (its foot is in the flange).
     const hex = Array.from({ length: 6 }, (_, k) => new THREE.Vector2(0.016 * Math.sin(k * Math.PI / 3), -0.016 * Math.cos(k * Math.PI / 3)))
@@ -81,7 +81,7 @@ export function ribGeometry(segments) {
             }
         }
     }
-    const geometry = assemble(parts)
+    const geometry = yield* assembleInParts(parts)
     beam.dispose(); bolt.dispose(); plate.dispose(); knee.dispose(); shoe.dispose()
     return geometry
 }
@@ -89,7 +89,7 @@ export function ribGeometry(segments) {
 // Cable trays slung under the ceiling beams along the deck at `xs`, from z0
 // to z1: a lipped channel carrying a bundle of cables, hung on threaded rods
 // from each beam (`hangers`, along z), with a cable dropping off at the far end.
-export function cableTrayGeometry(xs, y, z0, z1, hangers, top) {
+export function* cableTrayGeometry(xs, y, z0, z1, hangers, top) {
     const parts = []
     const rod = unitCylinder(0.008, 5)
     const run = (geometry, x, dy, c) => parts.push([geometry, { from: [x, y + dy, z0], to: [x, y + dy, z1], c }])
@@ -104,7 +104,7 @@ export function cableTrayGeometry(xs, y, z0, z1, hangers, top) {
             parts.push([new THREE.BoxGeometry(0.4, 0.025, 0.04), { p: [x, y - 0.02, z], c: '#2c333b' }])
         }
     }
-    return assemble(parts)
+    return yield* assembleInParts(parts)
 }
 
 // The machinery of one wall bay in its own frame: u along the bay (±1.0
@@ -165,16 +165,17 @@ function bayParts(seed, height) {
 }
 
 // The machinery of the solid wall bays: `bays` are [side, zCentre].
-export function greebleGeometry(bays, lower, top) {
+export function* greebleGeometry(bays, lower, top) {
     const height = Math.hypot(top[0] - lower[0], top[1] - lower[1])
-    const geometries = bays.map(([side, z], index) => {
+    const geometries = []
+    for (const [index, [side, z]] of bays.entries()) {
         const up = new THREE.Vector3(side * (top[0] - lower[0]), top[1] - lower[1], 0).normalize()
         // Into the room, and a little down (the wall leans in).
         const out = new THREE.Vector3(-side * up.y, -Math.abs(up.x), 0)
         const matrix = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), up, out).setPosition(side * lower[0], lower[1], z)
         if (matrix.determinant() < 0) matrix.makeBasis(new THREE.Vector3(0, 0, -1), up, out).setPosition(side * lower[0], lower[1], z)
-        return assemble(bayParts(11 + index * 7, height)).applyMatrix4(matrix)
-    })
+        geometries.push((yield* assembleInParts(bayParts(11 + index * 7, height))).applyMatrix4(matrix))
+    }
     return mergeGeometries(geometries, false)
 }
 
@@ -186,7 +187,7 @@ export function greebleGeometry(bays, lower, top) {
 // flanged collars in a ribbed recess, fed by pipes along the top.
 export const CORE = { xs: [2.95, 3.75, 4.55], low: 2.95, high: 5.75, radius: 0.24, out: 0.32 }
 
-export function bulkheadGeometry(z) {
+export function* bulkheadGeometry(z) {
     const parts = []
     const box = (w, h, d, r = 0.03) => rounded(w, h, d, r, 1)
     // `out` is how far a part's middle stands off the wall.
@@ -238,7 +239,7 @@ export function bulkheadGeometry(z) {
     // Over the sign, a ribbed air intake up to the ceiling.
     put(box(3.9, 1.1, 0.12), 0, 5.85, 0.06, dark)
     for (let k = 0; k < 6; k += 1) put(box(3.6, 0.06, 0.16, 0.02), 0, 5.42 + k * 0.17, 0.14, mid, [0.5, 0, 0])
-    return assemble(parts)
+    return yield* assembleInParts(parts)
 }
 
 // The plasma in the core's columns, one geometry for all six.
@@ -255,7 +256,7 @@ export function coreGeometry(z) {
 // flank and the nozzle.
 export const NACELLE = { x: 29, y: 3.5, bow: -25, stern: 0, radius: 1.95 }
 
-export function nacelleGeometry() {
+export function* nacelleGeometry() {
     const { x, y, bow, stern, radius } = NACELLE
     const length = stern - bow
     // Along the spindle from the bow (0) to the stern (1): how thick it is there.
@@ -295,14 +296,14 @@ export function nacelleGeometry() {
         for (let k = 0; k < 11; k += 1) lights.push(new THREE.BoxGeometry(0.06, 0.62, 0.3).translate(side * (x - radius * 0.985), y, bow + (0.49 + k * 0.0185) * length))
         for (let k = 0; k < 7; k += 1) lights.push(new THREE.BoxGeometry(0.05, 0.12, 0.2).translate(side * (x - radius * 0.97), y + 0.35, bow + (0.12 + k * 0.03) * length))
     }
-    return { hull: assemble(parts), glow: mergeGeometries(lights.map(light => light.toNonIndexed()), false) }
+    return { hull: yield* assembleInParts(parts), glow: mergeGeometries(lights.map(light => light.toNonIndexed()), false) }
 }
 
 // The livery over the calm plating: one broad orange band the length of the
 // cove with a pale pinstripe under it, a teal one along the lower wall, and a
 // darker field between the ceiling's beams either side of the lights. Each
 // stands a finger proud of the plates and breaks at nothing, so the eye runs down the deck.
-export function hullLivery(lower, top, cove, back, front) {
+export function* hullLivery(lower, top, cove, back, front) {
     const parts = []
     const length = back - front
     const stripe = (side, a, b, from, to, c) => {
@@ -330,7 +331,7 @@ export function hullLivery(lower, top, cove, back, front) {
             for (let slat = 0; slat < 6; slat += 1) parts.push([new THREE.BoxGeometry(0.44, 0.012, 0.05), { p: [x, y - 0.094, z - 0.2 - slat * 0.092], r: [0.7, 0, 0], c: '#8b96a3' }])
         }
     }
-    return assemble(parts)
+    return yield* assembleInParts(parts)
 }
 
 // --------------------------------------------------------- the station
@@ -338,7 +339,7 @@ export function hullLivery(lower, top, cove, back, front) {
 // A trading post hanging off to starboard, a hundred metres out: a turning
 // wheel on spokes round a long hub, vanes of solar cells, docking arms.
 // Built about its hub, the axle along z. `lights` are its ports and beacons.
-export function stationGeometry() {
+export function* stationGeometry() {
     const parts = [
         [new THREE.TorusGeometry(12, 1.15, 10, 56), { c: point => (Math.sin(Math.atan2(point.y, point.x) * 14) > 0.2 ? '#8b95a2' : '#626d7a') }],
         [new THREE.TorusGeometry(12, 1.35, 4, 56).scale(1, 1, 0.3), { c: '#3a424d' }],
@@ -354,5 +355,5 @@ export function stationGeometry() {
         for (const z of [-1.16, 1.16]) lights.push(new THREE.BoxGeometry(0.8, 0.34, 0.06).rotateZ(a + Math.PI / 2).translate(Math.cos(a) * 12, Math.sin(a) * 12, z))
     }
     for (let k = 0; k < 5; k += 1) for (const a of [0.6, 2.2, 3.8, 5.4]) lights.push(new THREE.BoxGeometry(0.3, 0.3, 0.7).translate(Math.cos(a) * 2.1, Math.sin(a) * 2.1, -3 + k * 1.5))
-    return { hull: assemble(parts), lights: mergeGeometries(lights, false) }
+    return { hull: yield* assembleInParts(parts), lights: mergeGeometries(lights, false) }
 }

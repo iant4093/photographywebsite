@@ -1,4 +1,4 @@
-import { prebuildWhenIdle } from './roomPrebuild'
+import { piece, prebuildWhenIdle } from './roomPrebuild'
 import * as THREE from 'three'
 import { stainMaterial } from './groundMarks'
 import { withNormals } from './shaderFamily'
@@ -44,14 +44,13 @@ export function trackHeight(kind, x, y) {
     return rim - floor * (1 - smoothstep(edge, 0.84, 1.08))
 }
 
-let atlas = null
-function trackAtlas() {
-    if (atlas) return atlas
+const trackAtlas = piece('winter-tracks', function* () {
     const [width, height] = [CELL * COLUMNS, CELL * ROWS]
     const pixels = new Uint8Array(width * height * 4)
     const heights = new Float32Array(CELL * CELL)
-    KINDS.forEach((kind, number) => {
+    for (const [number, kind] of KINDS.entries()) {
         for (let row = 0; row < CELL; row += 1) for (let column = 0; column < CELL; column += 1) heights[row * CELL + column] = trackHeight(kind, (column + 0.5) / CELL * 2 - 1, (row + 0.5) / CELL * 2 - 1)
+        yield
         const at = (row, column) => heights[((row + CELL) % CELL) * CELL + Math.min(CELL - 1, Math.max(0, column))]
         const [left, top] = [(number % COLUMNS) * CELL, Math.floor(number / COLUMNS) * CELL]
         for (let row = 0; row < CELL; row += 1) for (let column = 0; column < CELL; column += 1) {
@@ -62,15 +61,16 @@ function trackAtlas() {
             pixels[pixel + 2] = 255 * Math.max(0, -at(row, column))
             pixels[pixel + 3] = 255
         }
-    })
-    atlas = new THREE.DataTexture(pixels, width, height)
+        yield
+    }
+    const atlas = new THREE.DataTexture(pixels, width, height)
     atlas.magFilter = THREE.LinearFilter
     atlas.minFilter = THREE.LinearMipmapLinearFilter
     atlas.generateMipmaps = true
     atlas.anisotropy = 8
     atlas.needsUpdate = true
     return atlas
-}
+})
 prebuildWhenIdle([trackAtlas])
 
 // `light`: which way the room's sun or moon lies, [x, z].

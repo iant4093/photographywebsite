@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { startTransition, useEffect, useState } from 'react'
 import { prioritizeMuseumPreloadRooms } from '../utils/museumLayout'
 
 function initialState(rooms, initialIds) {
@@ -30,9 +30,12 @@ export default function useMuseumPreparation({ rooms, initialIds, nearbyIds, ena
                 timer = window.setTimeout(advance, 200)
                 return
             }
-            setState(current => ({
+            // (A slice of it at a time, and whatever the visitor does comes first: put up
+            // in one go, a room held up the press of Begin for as long as it took. This
+            // may be asked for once more before it has been: one room at a time all the same.)
+            startTransition(() => setState(current => (current.pending || current.constructed.has(room.id) ? current : {
                 ...current, constructed: new Set([...current.constructed, room.id]), pending: room,
-            }))
+            })))
         }
         // The first at once: it is behind the start screen's panel.
         timer = window.setTimeout(advance, state.constructed.size ? 250 : 0)

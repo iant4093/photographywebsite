@@ -81,17 +81,23 @@ export function rockPush(seed, depth = 0.9) {
 
 // A rock surface: a plane pushed in and out, `perMetre` rows a metre, with
 // vertex colours darkening the hollows and lifting the proud edges.
-export function rockSurface(width, height, seed, depth = 0.9, perMetre = 4) {
+// (In parts, for roomPrebuild.)
+const POINTS = 1000
+export function* rockSurface(width, height, seed, depth = 0.9, perMetre = 4) {
     const geometry = new THREE.PlaneGeometry(width, height, Math.round(width * perMetre), Math.round(height * perMetre))
     const push = rockPush(seed, depth)
     const tint = valueNoise(seed + 5)
     const position = geometry.getAttribute('position')
     const colours = new Float32Array(position.count * 3)
     const values = new Float32Array(position.count)
-    for (let index = 0; index < position.count; index += 1) values[index] = push(position.getX(index), position.getY(index))
+    for (let index = 0; index < position.count; index += 1) {
+        if (index % POINTS === 0) yield
+        values[index] = push(position.getX(index), position.getY(index))
+    }
     // Hollows against the surface round them (a coarse ambient occlusion).
     const columns = Math.round(width * perMetre) + 1
     for (let index = 0; index < position.count; index += 1) {
+        if (index % POINTS === 0) yield
         let around = 0
         let count = 0
         for (const step of [-2, 2, -2 * columns, 2 * columns]) {
@@ -107,6 +113,7 @@ export function rockSurface(width, height, seed, depth = 0.9, perMetre = 4) {
         position.setZ(index, values[index])
     }
     geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3))
+    yield
     geometry.computeVertexNormals()
     return geometry
 }

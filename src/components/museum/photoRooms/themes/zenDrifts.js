@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { seeded } from '../kit'
-import { prebuilt } from './roomPrebuild'
+import { piece, prebuilt } from './roomPrebuild'
 import { SEASON } from './forestSeasons'
-import { groundNoise, mergeSnow, snowField, snowOver } from './snowDrifts'
+import { groundNoise, mergeSnow, mergeSnowInParts, snowFieldInParts, snowOverInParts } from './snowDrifts'
 import { trackedSnow, walked } from './winterTracks'
 import { strungLights } from './winterFestive'
 
@@ -25,9 +25,9 @@ function sheet(columns, rows, at) {
 const lumpy = (x, z, seed = 0) => 0.5 + 0.25 * Math.sin(x * 2.7 + seed + Math.sin(z * 1.9)) + 0.25 * Math.sin(z * 3.3 - seed + 1.3 * Math.sin(x * 2.1))
 
 // `roofAt(x, z)` is the tiles' height over the pavilion's middle.
-function buildSnow({ roofAt, roof, bridge, lanterns, fence, gate, maples, stones, rocks }) {
+function* buildSnow({ roofAt, roof, bridge, lanterns, fence, gate, maples, stones, rocks }) {
     // On the boulders and the pond's rim; the stepping stones have been swept, and the lanterns wear their own.
-    const parts = [snowOver(rocks(), { thick: 0.07, steep: [0.35, 0.8], keep: (x, y, z) => y > 0.11 && !stones.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < 0.6) && !lanterns.some(([lx, lz]) => Math.hypot(x - lx, z - lz) < 0.75) })]
+    const parts = [yield* snowOverInParts(rocks(), { thick: 0.07, steep: [0.35, 0.8], keep: (x, y, z) => y > 0.11 && !stones.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < 0.6) && !lanterns.some(([lx, lz]) => Math.hypot(x - lx, z - lz) < 0.75) })]
     // The pavilion's roof: thick to within a hand of the eaves, where it has slid and the tiles show.
     const [rx, ry, rz] = roof
     parts.push(sheet(64, 32, (u, v) => {
@@ -36,12 +36,14 @@ function buildSnow({ roofAt, roof, bridge, lanterns, fence, gate, maples, stones
         const lying = 1 - smoothstep(out + 0.07 * Math.sin(x * 2.3 + z) + 0.05 * Math.sin(x * 5.1 - z * 3), 0.84, 0.95)
         return [rx + x, ry + roofAt(x, z) - 0.05 + lying * (0.13 + 0.07 * lumpy(x, z)), rz + z]
     }))
+    yield
     // Along its ridge.
     parts.push(sheet(26, 5, (u, v) => {
         const x = (u * 2 - 1) * 2.55
         const across = v * 2 - 1
         return [rx + x, ry + 2.09 + 0.1 * (1 - across ** 4) * (0.7 + 0.5 * lumpy(x * 2, 0, 3)), rz + across * 0.19]
     }))
+    yield
     // The gate's two slopes.
     for (const side of [-1, 1]) parts.push(sheet(30, 7, (u, v) => {
         const x = (u * 2 - 1) * 2.06 * side // (Wound so that either slope faces up.)
@@ -49,6 +51,7 @@ function buildSnow({ roofAt, roof, bridge, lanterns, fence, gate, maples, stones
         const lying = (1 - smoothstep(v + 0.06 * Math.sin(x * 4 + side), 0.74, 0.92)) * (1 - Math.abs(u * 2 - 1) ** 9)
         return [x, gate.top - down * Math.sin(0.62) + 0.2 * lying * (0.75 + 0.5 * lumpy(x, down, side)), gate.z + side * (0.02 + down * Math.cos(0.62))]
     }))
+    yield
     // The bridge: deep against the posts, trodden thin down the middle, and a line along each rail.
     if (bridge) {
         const { x: cx, z: cz, length, archAt } = bridge
@@ -64,6 +67,7 @@ function buildSnow({ roofAt, roof, bridge, lanterns, fence, gate, maples, stones
             return [cx - length / 2 + t * length, archAt(t) + 0.885 + 0.05 * (1 - across ** 4) * (0.55 + 0.7 * lumpy(u * 17, side, side)), cz + side * 0.74 + across * 0.043]
         }))
     }
+    yield
     // The lanterns' hats.
     for (const [x, z] of lanterns) {
         const profile = Array.from({ length: 9 }, (_, step) => {
@@ -83,13 +87,17 @@ function buildSnow({ roofAt, roof, bridge, lanterns, fence, gate, maples, stones
             return along ? [along * half + across * 0.075, top, at] : [at, top, back + across * 0.075]
         }))
     }
+    yield
     for (const side of [-1, 1]) cap(front, back, side)
     cap(-half, half, 0)
+    yield
     // Thick on the lanterns' ledges, and on the hollowed lanterns of snow.
     parts.push(...snowLanterns(half, back).map(([x, z, turn]) => snowLantern(x, z, turn)))
+    yield
     parts.push(...ropes(maples))
     if (SEASON.festive) for (const side of [-1, 1]) parts.push(...pinesAtTheGate([side * 4.02, 0.46, -22.95], side))
-    return mergeSnow(parts)
+    yield
+    return yield* mergeSnowInParts(parts)
 }
 
 // How deep it lies on the raked ground: nothing but round what stands there.
@@ -214,8 +222,8 @@ export function zenWinter(id, quality, layout) {
     }
     return {
         lying,
-        field: () => prebuilt(`zen-snow:${id}`, () => { const { fence: { half, back } } = layout(); return snowField({ low: [-half, back], high: [half, 0.4], fine: quality === 'high' ? 128 : 64, depth: depth() }) }),
-        solid: () => prebuilt(`zen-snow-lying:${id}`, () => buildSnow(layout())),
+        field: piece(`zen-snow:${id}`, () => { const { fence: { half, back } } = layout(); return snowFieldInParts({ low: [-half, back], high: [half, 0.4], fine: quality === 'high' ? 128 : 64, depth: depth() }) }),
+        solid: piece(`zen-snow-lying:${id}`, () => buildSnow(layout())),
         prints: () => prebuilt(`zen-snow-prints:${id}`, () => trackedSnow(OLD_PRINTS(), lying)),
         shed: [...[-1, 1].flatMap(side => [-4, -10, -16, -22].map(z => [side * 13, 5.2, z])), ...[-8, -2.6, 2.6, 8].map(x => [x, 5.6, -29]), ...layout().maples.map(([x, z]) => [x, 3.6, z]), [layout().cherry[0] - 1.6, 4.4, layout().cherry[1]], [layout().cherry[0] + 1.2, 4.4, layout().cherry[1] + 1.4]],
         lights: () => prebuilt(`zen-festive:${id}`, () => festiveItems(layout())),

@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { Glow, PhotoScreen, blurredLayer, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture } from '../kit'
-import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
+import { piece, prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { asset, board, compose, fitText, merge, part, pick } from './forestZenGeometry'
 import { SEASON } from './forestSeasons'
@@ -315,13 +315,14 @@ const LANTERN_DROP = 0.75
 
 // The shrine's merged geometry for a photo of this size (built once, ahead
 // of time when the theme loads, so stepping in stays smooth).
+const shrineFor = ({ position: [, y], width, height }) => piece(`forest-shrine:${width}:${height}:${y}`, () => buildShrine(width, height, y))
 // eslint-disable-next-line react-refresh/only-export-components -- (Winter's snow lies on its roof: ForestTheme.)
-export const shrineGeometry = ({ position: [, y], width, height }) => prebuilt(`forest-shrine:${width}:${height}:${y}`, () => buildShrine(width, height, y))
+export const shrineGeometry = frame => shrineFor(frame)()
 
 // Chamfered rather than rounded: the shrine has many boards and is seen from a few metres.
 const plank = (width, height, depth, radius) => board(width, height, depth, radius, 1)
 
-function buildShrine(width, height, y) {
+function* buildShrine(width, height, y) {
     const postX = width / 2 + 0.5
     const top = y + height / 2
     const beamY = top + 0.55
@@ -340,6 +341,8 @@ function buildShrine(width, height, y) {
         const woodParts = []
         const ironParts = []
         const stained = () => new THREE.Color(STAINED).multiplyScalar(0.85 + random() * 0.15)
+        yield
+        asset('shrine')
         // The frame's stiles and rails, and planks behind the photo.
         for (const side of [-1, 1]) woodParts.push(part(grain(plank(frame, height + frame * 2, 0.16, 0.02)), compose([side * (width / 2 + frame / 2), y, 0]), stained()))
         for (const side of [-1, 1]) woodParts.push(part(grain(plank(width + frame * 2 + 0.14, frame, 0.18, 0.02)), compose([0, y + side * (height / 2 + frame / 2), 0.01]), stained()))
@@ -348,6 +351,8 @@ function buildShrine(width, height, y) {
             const w = (width + 0.3) / planks
             woodParts.push(part(grain(plank(w - 0.006, height + 0.3, 0.05, 0.008)), compose([-(width + 0.3) / 2 + w * (index + 0.5), y, -0.12]), new THREE.Color(DARK).multiplyScalar(0.8 + random() * 0.2)))
         }
+        yield
+        asset('shrine')
         // Tenons from the frame into the posts.
         for (const side of [-1, 1]) {
             for (const dy of [-height / 4, height / 4]) {
@@ -364,6 +369,8 @@ function buildShrine(width, height, y) {
             ironParts.push(part(plank(0.045, strapTop - strapBottom + 0.12, 0.012, 0.004), compose([side * width * 0.3, (strapTop + strapBottom) / 2 + 0.04, 0.105]), '#4a423a'))
             for (const dy of [0.03, -0.03]) ironParts.push(part(iron(0.011), compose([side * width * 0.3, strapBottom + 0.06 + dy, 0.111], [Math.PI / 2, 0, 0], [1, 0.5, 1]), '#3a342e'))
         }
+        yield
+        asset('shrine')
         // The roof: king posts on the beam, rafters, shake courses, bargeboards and a ridge.
         const pitch = 0.75
         const slope = 1.5
@@ -383,6 +390,8 @@ function buildShrine(width, height, y) {
                 const at = along(slope / 2).addScaledVector(normal, -0.08)
                 woodParts.push(part(grain(plank(0.07, 0.1, slope, 0.01)), compose([rx, at.y, at.z], [tilt, 0, 0]), stained()))
             }
+            yield
+            asset('shrine')
             // Roof boards over the rafters, so from below the slope reads as
             // sheathing, not the stepped undersides of the courses.
             for (let board = 0; board < 9; board += 1) {
@@ -391,6 +400,8 @@ function buildShrine(width, height, y) {
                 woodParts.push(part(grain(plank(roofWidth / 9 - 0.008, 0.02, slope + 0.08, 0.004)), compose([bx, at.y, at.z], [tilt, 0, 0]),
                     new THREE.Color(DARK).multiplyScalar(0.8 + random() * 0.25)))
             }
+            yield
+            asset('shrine')
             // Courses from the eave up, each lapping the one below.
             const courses = 6
             for (let course = 0; course < courses; course += 1) {
@@ -404,6 +415,8 @@ function buildShrine(width, height, y) {
                 shakeParts.push(part(geometry, compose([0, at.y, at.z], [tilt - side * 0.04, 0, 0]), new THREE.Color('#ffffff').multiplyScalar(0.9 + random() * 0.15),
                     (color, point, n) => color.lerp(MOSS, THREE.MathUtils.clamp((SEASON.snow ? 1.3 : 0.35) * Math.max(0, n.y) * (0.5 + 0.5 * Math.sin(point.x * 2.3 + course)), 0, SEASON.snow ? 0.9 : 0.4))))
             }
+            yield
+            asset('shrine')
             // Bargeboards along the gable ends.
             for (const end of [-1, 1]) {
                 const at = along(slope / 2 + 0.06).addScaledVector(normal, 0.02)
@@ -419,12 +432,16 @@ function buildShrine(width, height, y) {
                 woodParts.push(part(grain(new THREE.BoxGeometry(0.03, rise, 0.145)), compose([end * postX, beamY + 0.15 + rise / 2, -0.12 + bz]), new THREE.Color(DARK).multiplyScalar(0.85 + random() * 0.2)))
             }
         }
+        yield
+        asset('shrine')
         // Ridge boards capping the courses.
         for (const side of [-1, 1]) {
             shakeParts.push(part(plank(roofWidth + 0.08, 0.035, 0.2, 0.008), compose([0, ridgeY + 0.035, -0.12 + side * 0.075], [side * pitch, 0, 0]), '#c8b8a0'))
         }
         // Flat footing stones under the posts.
         const stoneParts = [-1, 1].map(side => part(rockGeometry(808 + side, 1, 2, 0.5), compose([side * postX, 0.02, -0.12], [0, random() * 6, 0], [0.42, 0.14, 0.4]), '#d0ccc0'))
+        yield
+        asset('shrine')
         // Hanging lanterns at the beam's ends: chain, cap, frame, paper, base.
         const paperParts = []
         for (const side of [-1, 1]) {
@@ -446,6 +463,7 @@ function buildShrine(width, height, y) {
             }
             paperParts.push(part(new THREE.CylinderGeometry(0.105, 0.105, 0.28, 6, 1, true), compose([lx, ly, lz]), '#ffffff'))
         }
+        yield
         return { logs: merge(logParts), timber: merge(woodParts), shakes: merge(shakeParts), metal: merge(ironParts), stones: merge(stoneParts), paper: merge(paperParts) }
     }
 }
@@ -539,5 +557,5 @@ prebuildWhenIdle([
     signLetters,
     () => prebuilt('forest-footbridge', buildFootbridge),
     () => { const bench = museumPhotoTheme('forest')?.obstacles.find(item => item.size[0] === 0.7 && item.size[2] === 1.9); if (bench) benchGeometry(bench) },
-    () => { const theme = museumPhotoTheme('forest'); if (theme) shrineGeometry(theme.screen) },
+    ...[museumPhotoTheme('forest')].filter(Boolean).map(theme => shrineFor(theme.screen)),
 ])

@@ -14,7 +14,7 @@ import { WinterGround } from './WinterGround'
 import { SeasonScene } from './SeasonScene'
 import { auroraSeason, prebuildSeason } from './seasonRooms'
 import { Spindrift } from './Spindrift'
-import { drawnFrom } from './snowDrifts'
+import { drawnFromInParts } from './snowDrifts'
 import { TUNDRA_WIND, auroraWinter } from './auroraSnow'
 import CampClutter from './AuroraCamp'
 import { CampDressing, FireSide, Igloo, Sled, Tent, Woodpile } from './AuroraProps'
@@ -26,7 +26,7 @@ import { GroundMist } from './ForestAir'
 import { windyFoliage } from './forestFoliage'
 import { boughTexture, firGeometry } from './treeCards'
 import { SEASON, dressedBough, paleTexture } from './forestSeasons'
-import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { likelyRoomQuality, piece, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { useSeason } from './roomLife'
 import { Motes } from './Motes'
@@ -262,7 +262,7 @@ const MOUNTAINS = {
     near: { radius: 118, base: 10, height: 24, seed: 3, rock: '#0d1622', snow: '#7590ad', haze: '#163248', hazeAmount: 0.42, forest: '#08130f', segments: 420, rows: 22 },
     far: { radius: 152, base: 18, height: 34, seed: 8, rock: '#13213a', snow: '#6a86a6', haze: '#1b3d54', hazeAmount: 0.62, segments: 300, rows: 16 },
 }
-function mountainGeometry({ radius, base, height, seed, rock, snow, haze, hazeAmount, forest, segments, rows }) {
+function* mountainGeometry({ radius, base, height, seed, rock, snow, haze, hazeAmount, forest, segments, rows }) {
     const random = seeded(seed)
     const o = Array.from({ length: 12 }, () => random() * 100)
     const [rockColour, snowColour, hazeColour, forestColour] = [rock, snow, haze, forest ?? rock].map(C)
@@ -279,6 +279,7 @@ function mountainGeometry({ radius, base, height, seed, rock, snow, haze, hazeAm
     const positions = new Float32Array((rows + 1) * columns * 3)
     const shape = new Float32Array((rows + 1) * columns * 2)
     for (let row = 0; row <= rows; row += 1) {
+        yield
         const t = row / rows
         for (let column = 0; column <= segments; column += 1) {
             const a = column / segments * Math.PI * 2
@@ -300,6 +301,7 @@ function mountainGeometry({ radius, base, height, seed, rock, snow, haze, hazeAm
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
     geometry.setIndex(indices)
+    yield
     geometry.computeVertexNormals()
     const normals = geometry.getAttribute('normal')
     const light = new THREE.Vector3(0.35, 0.75, 0.55).normalize()
@@ -307,6 +309,7 @@ function mountainGeometry({ radius, base, height, seed, rock, snow, haze, hazeAm
     const colour = new THREE.Color()
     const colours = new Float32Array(positions.length)
     for (let index = 0; index < positions.length / 3; index += 1) {
+        if (index % 2048 === 0) yield
         n.fromBufferAttribute(normals, index)
         const [x, , z] = [positions[index * 3], 0, positions[index * 3 + 2] + 20]
         // Face the camp, whichever way the triangles wind.
@@ -348,19 +351,21 @@ function groundHeight(x, z) {
     const drift = Math.sin(x * 0.11) * Math.cos(z * 0.09) * 1.2 + Math.sin(x * 0.031 + z * 0.027) * 3.5 + Math.sin(x * 0.37 + z * 0.21) * 0.35
     return Math.min(outside * 0.18, 1) * drift + outside * outside * 0.0026
 }
-function snowfield() {
+const snowfield = piece('tundra-snowfield', function* () {
     // Lit by a fine grid of its heights, drawn by as few triangles as keep its shape (snowDrifts.js).
     const fine = 128
     const plane = new THREE.PlaneGeometry(260, 260, fine, fine).rotateX(-Math.PI / 2)
     const position = plane.getAttribute('position')
     const heights = new Float32Array(position.count)
     for (let index = 0; index < position.count; index += 1) {
+        if (index % 2048 === 0) yield
         heights[index] = groundHeight(position.getX(index), position.getZ(index) - 20)
         position.setY(index, heights[index])
     }
     plane.computeVertexNormals()
+    yield
     const kept = new Map()
-    const index = drawnFrom(heights, fine + 1, 0.09).flat().map(at => { if (!kept.has(at)) kept.set(at, kept.size); return kept.get(at) })
+    const index = (yield* drawnFromInParts(heights, fine + 1, 0.09)).flat().map(at => { if (!kept.has(at)) kept.set(at, kept.size); return kept.get(at) })
     const geometry = new THREE.BufferGeometry()
     for (const [name, { array, itemSize }] of Object.entries(plane.attributes)) {
         const values = new Float32Array(kept.size * itemSize)
@@ -370,7 +375,7 @@ function snowfield() {
     geometry.setIndex(index)
     plane.dispose()
     return geometry
-}
+})
 
 // The rocks (obstacles 2-5) and the boulders (23-25), each scaled to its obstacle.
 function rockFieldGeometry(obstacles) {
@@ -392,10 +397,10 @@ const THAWED = !SEASON.snow
 const SUMMER = SEASON.season === 'summer'
 const boughPicture = () => SEASON.leaves ? paleTexture('tundra-bough', boughTexture(), { keep: 0.1 }) : SEASON.snow ? ladenBoughTexture() : boughTexture()
 const spruceShape = (seed, near) => prebuilt(`tundra-fir:${seed}`, () => firGeometry(seed, { near }))
-const mountainShape = key => prebuilt(`tundra-mountains:${key}`, () => mountainGeometry(MOUNTAINS[key]))
+const mountainShape = key => piece(`tundra-mountains:${key}`, () => mountainGeometry(MOUNTAINS[key]))
 prebuildWhenIdle([...ROCKS.map(([seed, options]) => () => rockShape(seed, options)), ...SPRUCES.map(([seed, fine]) => () => spruceShape(seed, fine)),
-    () => mountainShape('far'), () => mountainShape('near'), () => prebuilt('tundra-snowfield', snowfield),
-    ...['field', 'solid', 'prints', ...(SEASON.festive ? ['fir', 'lights'] : [])].map(piece => () => { const theme = museumPhotoTheme('aurora'); if (theme) auroraWinter(theme, likelyRoomQuality(), LAKE)[piece]() }),
+    mountainShape('far'), mountainShape('near'), snowfield,
+    ...[museumPhotoTheme('aurora')].filter(Boolean).map(theme => auroraWinter(theme, likelyRoomQuality(), LAKE)).flatMap(({ field, solid, prints, fir, lights }) => [field, solid, prints, ...(SEASON.festive ? [fir, lights] : [])]),
     snowTexture, snowPropTexture, rockTexture, barkTexture, boughPicture,
     iceTexture, glacierTexture])
 
@@ -917,7 +922,7 @@ void main() {
     #include <colorspace_fragment>
 }`
 function Mountains() {
-    const [near, far] = [mountainShape('near'), mountainShape('far')]
+    const [near, far] = ['near', 'far'].map(key => mountainShape(key)())
     const material = useMemo(() => new THREE.ShaderMaterial({ uniforms: { rose: ALPENGLOW }, vertexColors: true, side: THREE.DoubleSide, vertexShader: MOUNTAIN_VERTEX, fragmentShader: MOUNTAIN }), [])
     return <group>
         <mesh geometry={far} material={material} renderOrder={-9} />
@@ -1228,7 +1233,7 @@ const dressedNeedles = () => windyFoliage(dressedBough(), { air: TUNDRA_AIR, ben
 export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     const ground = useMemo(() => snowMaterial(), [])
     useShaderTime([ground])
-    const field = prebuilt('tundra-snowfield', snowfield)
+    const field = snowfield()
     const snowProp = useMemo(() => {
         const map = snowPropTexture()
         return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.6, roughness: 0.69 }), emissive: '#16304a', emissiveIntensity: 0.22 })

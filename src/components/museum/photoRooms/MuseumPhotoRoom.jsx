@@ -3,12 +3,15 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../../../utils/mediaUrls'
 import { museumPhotoTheme } from '../../../utils/museumPhotoRooms'
+import { museumOriginalWorthwhile } from '../../../utils/museumPictures'
 import { museumPhotoRoomDecals } from '../../../utils/museumDecals'
 import { museumPhotoPointSlots } from '../museumOneShader'
 import { ORDINARY_LIGHT, photoLight } from './themes/roomPhotoLight'
 import { MuseumDecalSet } from '../MuseumDecals'
 import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoRoomWarmup } from './museumPhotoThemeLoader'
 import { shareRoomPrograms } from './sharePrograms'
+import { evenShapes } from './themes/shaderFamily'
+import { finishAside } from './themes/roomPrebuild'
 import { createRoomShadows, createRoomSun } from './roomShadows'
 import { createGraphicsPace } from './graphicsPace'
 import MuseumStage from '../MuseumStage'
@@ -41,8 +44,9 @@ function usePhoto(image, maxEdge, loadImage, uploadTexture, requestFrames, drawP
         let texture = null
         const load = async () => {
             const preview = mediaPreviewCandidates(image).filter(item => item.width >= maxEdge * 0.6).sort((a, b) => a.width - b.width)[0]?.url
+            let failure = null
             for (const url of new Set([preview, mediaDisplayUrl(image), mediaThumbnailUrl(image)])) {
-                if (!url) continue
+                if (!url || (url === mediaDisplayUrl(image) && url !== mediaThumbnailUrl(image) && !museumOriginalWorthwhile(failure))) continue
                 try {
                     // Decoded at the size it is shown, off the main thread where the browser can.
                     const decoded = await loadImage(url, true, maxEdge, controller.signal, true)
@@ -88,8 +92,9 @@ function usePhoto(image, maxEdge, loadImage, uploadTexture, requestFrames, drawP
                     setPhoto({ texture, tint, aspect: source.width / source.height })
                     requestFrames(3)
                     return
-                } catch {
+                } catch (error) {
                     if (controller.signal.aborted) return
+                    failure = error
                 }
             }
         }
@@ -156,6 +161,10 @@ function strengthenReflections(scene, factor) {
 // the photograph (museumPassagePace), or only holds for the room, sooner is better.
 const FLYING = { line: 1, light: true }
 const WAITING = { line: 2, hurried: true }
+// (While they wait: so long at a time, and looked after between frames as well. The
+// graphics side does one thing after the other, and stood idle till the next frame.)
+const WAITING_MS = 12
+const LOOK_MS = 4
 // The way out's own light. (One list for good: a fresh one at every render had its shader built again each time.)
 const PORTAL_COLORS = ['#2a3f66', '#b98a4e']
 
@@ -189,7 +198,6 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         const run = cast ? createRoomShadows(light) : null
         return { sun: light, shadows: run, shadowData: { prepareShadows: run?.prepare ?? null, warmShadows: run?.warm ?? null, gallery: scene } }
     }, [theme, touchMode, scene])
-    useLayoutEffect(() => () => { sun.shadow?.map?.dispose(); if (sun.shadow) sun.shadow.map = null }, [sun])
     useFrame((_, delta) => {
         if (!room.current || !shadows) return
         if (visible) shadows.update(gl, room.current, delta)
@@ -210,8 +218,11 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
     useLayoutEffect(() => {
         return visible ? strengthenReflections(scene, theme.light.reflections ?? 1) : undefined
     }, [scene, theme, visible])
+    useLayoutEffect(() => { if (room.current) evenShapes(room.current) }, [photo])
     const warmed = useRef(false)
     const warmer = useRef(null)
+    // How many of its pictures are still being painted.
+    const painting = useRef(0)
     // The passage moves the camera every frame until it rests, or is only holding
     // for the room: once the camera stands still, somebody is waiting.
     const flight = useRef({ at: new THREE.Vector3(Infinity, 0, 0), waiting: false })
@@ -260,17 +271,21 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
             // page stands still until that is through with what else it was given: so
             // asking for more shaders waits for the one being made, but not the other
             // way round (that would let nobody get started until all were asked for).
+            // While the picture rests nobody sees that: then all are asked for at once.
             const [pace, links] = [createGraphicsPace(gl), createGraphicsPace(gl)]
-            const run = createRoomWarmer(gl, target, arrival, { shadows: () => shadows?.warm(gl, target) ?? true, linked: () => linked, pace })
+            const hurried = () => flight.current.waiting || museumPhotoRoomWarmup.resting
+            const run = createRoomWarmer(gl, target, arrival, { shadows: how => (shadows ? shadows.warm(gl, target, how) : true), linked: () => linked, pace })
             warmer.current = run
+            if (hurried()) shadows?.prepare(gl, target)
             // Painted textures rasterise off the main thread; each goes up once it has.
             for (const texture of museumSceneTextures(target)) {
-                void Promise.resolve(texture.userData.ready).then(() => {
-                    run.picture(texture)
+                painting.current += 1
+                void Promise.resolve(texture.userData.ready).then(() => run.picture(texture), () => {}).then(() => {
+                    painting.current -= 1
                     requestFrames(2)
                 })
             }
-            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 2, pace: { mark: links.mark, behind: () => run.making() || links.behind(flight.current.waiting ? 2 : 1) } }).then(() => {
+            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 2, hurried, pace: { mark: links.mark, behind: () => !hurried() && (run.making() || links.behind(1)) } }).then(() => {
                 // (All asked for: each is waited for as it comes to be drawn.)
                 linked = true
                 requestFrames(2)
@@ -278,19 +293,37 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         }, 0)
         requestFrames(2)
     }, [camera, gl, release, requestFrames, shadows, world.spawn])
-    useEffect(() => () => warmer.current?.cancel(), [])
-    useFrame(() => {
+    const looks = useRef(0)
+    const leave = useCallback(() => {
+        window.clearInterval(looks.current)
+        looks.current = 0
+        warmer.current?.cancel()
+        warmer.current = null
+    }, [])
+    useEffect(() => leave, [leave])
+    const getOn = useCallback(() => {
         const run = warmer.current
-        if (!run || !room.current) return
-        if (!visible) requestFrames(2)
+        if (!run) return
+        // What was left for when nothing moves (roomPrebuild), one a time.
+        const more = flight.current.waiting && finishAside(world.theme)
+        // (Not while the last are still being made: they would hold up the first step in.)
+        if (!(flight.current.waiting ? run.steps(WAITING, WAITING_MS) : run.step(FLYING)) || more || painting.current || !run.through()) return
+        leave()
+        release()
+    }, [leave, release, world.theme])
+    useFrame(() => {
+        if (!warmer.current || !room.current) return
+        if (visible) {
+            leave()
+            release()
+            return
+        }
+        requestFrames(2)
         const { at } = flight.current
         flight.current.waiting ||= museumPhotoRoomWarmup.resting || at.equals(camera.position)
         at.copy(camera.position)
-        if (visible || run.step(flight.current.waiting ? WAITING : FLYING)) {
-            run.cancel()
-            warmer.current = null
-            release()
-        }
+        if (flight.current.waiting) looks.current ||= window.setInterval(getOn, LOOK_MS)
+        getOn()
     })
     return <MuseumStage ref={room} userData={shadowData}>
         <ThemeLights theme={theme} sun={sun} spotlightSlots={spotlightSlots} />

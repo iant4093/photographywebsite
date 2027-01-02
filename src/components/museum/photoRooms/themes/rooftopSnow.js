@@ -1,10 +1,10 @@
 import * as THREE from 'three'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { firGeometry } from './treeCards'
-import { awayFrom, groundNoise, mergeSnow, outsideBox, snowField, snowGeometry } from './snowDrifts'
+import { awayFrom, groundNoise, mergeSnowInParts, outsideBox, snowFieldInParts, snowGeometryInParts } from './snowDrifts'
 import { trackedSnow, rutted, walked } from './winterTracks'
 import { atYearsEnd, BULBS, dressedTree, winterTree, present, snowman, strungLights, woundLights, wreath } from './winterFestive'
-import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { likelyRoomQuality, piece, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { SEASON, dressedBough } from './forestSeasons'
 
 // Winter on the roof: a night's snow over the whole deck, banked against the
@@ -54,7 +54,7 @@ function depthOver(theme, puddles) {
 
 const cap = (profile, x, y, z) => new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), 24).translate(x, y, z)
 
-function buildCaps({ half, length, hut, hvacs }) {
+function* buildCaps({ half, length, hut, hvacs }) {
     const drifts = [
         { position: [0, 1.162, 0.55], scale: [half * 2 + 1.4, 0.15, 0.56] }, { position: [0, 1.162, -length - 0.55], scale: [half * 2 + 1.4, 0.15, 0.56] },
         ...[-1, 1].flatMap(side => [0, 1, 2].map(span => ({ position: [side * (half + 0.6), 1.162, -length / 6 - span * length / 3], scale: [0.56, 0.15, length / 3 + 0.3] }))),
@@ -74,18 +74,19 @@ function buildCaps({ half, length, hut, hvacs }) {
             if (w / 2 - clear > 0.08) drifts.push({ position: at(side * (clear + w / 2) / 2, 0), turn, scale: [w / 2 - clear + 0.03, 0.13, d * 0.98] })
         }
     }
-    const things = [snowGeometry(drifts)]
+    const things = [yield* snowGeometryInParts(drifts)]
     for (const [x, z] of VENTS) things.push(cap([[0.455, 0.845], [0.47, 0.88], [0.42, 0.97], [0.28, 1.07], [0.1, 1.115], [0, 1.12]], x, 0, z))
     // The water tower's roof, and a rim of it round the platform.
     things.push(cap([[2.1, 8.33], [2.13, 8.42], [1.9, 8.6], [1.2, 8.98], [0.45, 9.32], [0.09, 9.44], [0, 9.46]], -8.4, 0, -18),
         cap([[2.03, 4.93], [2.05, 5.0], [1.97, 5.06], [1.86, 5.05]], -8.4, 0, -18))
     if (SEASON.snow) {
-        things.push(...snowman({ position: [11.75, 0.02, -2.75], turn: -1.0, scale: 1.0, scarf: '#e0208a' }),
-            ...atYearsEnd(wreath, { position: [-6.83, 1.9, -6.1], turn: Math.PI / 2, radius: 0.27, thick: 0.08 }),
+        things.push(...snowman({ position: [11.75, 0.02, -2.75], turn: -1.0, scale: 1.0, scarf: '#e0208a' }))
+        yield
+        things.push(...atYearsEnd(wreath, { position: [-6.83, 1.9, -6.1], turn: Math.PI / 2, radius: 0.27, thick: 0.08 }),
             ...atYearsEnd(present, { position: [6.3, 0.02, -21.65], turn: 0.4, size: [0.3, 0.24, 0.3], paper: '#c01c34' }), ...atYearsEnd(present, { position: [7.24, 0.02, -21.75], turn: -0.5, size: [0.36, 0.17, 0.26], paper: '#1c7a6a', ribbon: '#ffffff' }),
             ...atYearsEnd(present, { position: [10.9, 0.02, -21.6], turn: 1.1, size: [0.26, 0.3, 0.26], paper: '#2a4ab8', ribbon: '#ffd870' }))
     }
-    return mergeSnow(things)
+    return yield* mergeSnowInParts(things)
 }
 
 const OLD_PRINTS = () => [
@@ -139,8 +140,8 @@ export function rooftopWinter(theme, quality, puddles) {
     })
     return {
         lying,
-        field: () => prebuilt(`roof-snow:${quality}`, () => snowField({ low: [-theme.width / 2 - 0.5, -theme.length - 0.4], high: [theme.width / 2 + 0.5, 0.4], fine: quality === 'high' ? 128 : 64, close: 0.02, depth: depthOver(theme, puddles) })),
-        solid: () => prebuilt('roof-snow-caps', () => buildCaps(layout(theme))),
+        field: piece(`roof-snow:${quality}`, () => snowFieldInParts({ low: [-theme.width / 2 - 0.5, -theme.length - 0.4], high: [theme.width / 2 + 0.5, 0.4], fine: quality === 'high' ? 128 : 64, close: 0.02, depth: depthOver(theme, puddles) })),
+        solid: piece('roof-snow-caps', () => buildCaps(layout(theme))),
         prints: () => prebuilt('roof-snow-prints', () => trackedSnow(OLD_PRINTS(), lying)),
         shed: SHED,
         ...(SEASON.snow ? { fir, firs: FIRS_STAND, lights: () => prebuilt('roof-festive', () => festiveItems(layout(theme))) } : {}),

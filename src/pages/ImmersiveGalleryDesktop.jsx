@@ -6,8 +6,9 @@ import { decode as decodeBlurhash } from 'blurhash'
 import { Activity, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import * as THREE from 'three'
-import { imageHeaderSize } from '../utils/imageHeaderSize'
 import { isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhotoThemeFor } from '../utils/museumPhotoRooms'
+import { museumSpeedTestWanted } from '../utils/museumSpeedTest'
+import { letGoOfPixels } from '../utils/museumPixels'
 import { museumCurtainPush } from '../components/museum/museumAvatarCompany'
 import { MuseumPhotoRoom, museumPhotoRoomWarmup, preloadMuseumPhotoTheme, wantMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
 import { setMuseumKitRenderer } from '../components/museum/photoRooms/kitRenderer'
@@ -52,12 +53,14 @@ import {
 } from '../utils/museumLayout'
 import {
     buildBakedFloorGrid,
+    isFirefoxBrowser,
+    museumCeilingLamps,
     museumHallSconcePlacements,
     persistMuseumPreferences,
     readMuseumPreferences,
     sampleBakedWallIrradiance,
     sampleBakedVaultIrradiance,
-    supportsImmersiveGallery,
+    usesTouchControls,
 } from '../utils/museumSupport'
 import {
     MUSEUM_BASE_COVER_WIDTH,
@@ -90,7 +93,7 @@ import MuseumRoomsAhead from '../components/museum/MuseumRoomsAhead'
 import MuseumPromptsAhead from '../components/museum/MuseumPromptsAhead'
 import MuseumLoading from '../components/museum/MuseumLoading'
 import MuseumStage from '../components/museum/MuseumStage'
-import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
+import { museumRehearsedRoom, useMuseumRoomOnTheWay, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
 import { museumMoved, museumStandsStill, museumTaken } from '../utils/museumStill'
 import { ARTWORK_BLEND_KEY, joinsOneFlat, PRINT_RIPPLE_KEY } from '../components/museum/museumOneFlat'
@@ -119,7 +122,10 @@ import { museumTouch } from '../utils/museumLayers'
 import { createMuseumHallDamask, createMuseumHallPlaster, museumHallStretches } from '../utils/museumHallWalls'
 import { MUSEUM_HALL_SIGHT, museumDuskReach, museumPlainDoorReach, museumStretch } from '../utils/museumHallReach'
 import { createMuseumFarDoorway, FAR_DOORWAY_MATERIAL } from '../components/museum/museumFarDoorway'
+import { updateVisibleGroupMatrices } from '../components/museum/visibleGroupMatrices'
 import MuseumWithinReach from '../components/museum/MuseumWithinReach'
+import { useMuseumHallInSight } from '../components/museum/useMuseumHallInSight'
+import { MuseumWorld, useInnerWorld, useWorldFrame } from '../components/museum/useWorldFrame'
 import { museumRoomCharacter } from '../utils/museumRoomCharacter'
 import { MUSEUM_FRAME_STYLES, museumFrameStyle } from '../utils/museumFrameStyles'
 import { createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry, MUSEUM_PLAQUE } from '../utils/museumFixtureGeometry'
@@ -166,7 +172,7 @@ import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/mus
 import { prepareMuseumSound } from '../components/museum/museumSound'
 import { solidMuseumCanvas } from '../components/museum/museumSolidCanvas'
 import { setMuseumCeilingLamps } from '../components/museum/museumOneShader'
-import { kindleMuseumAhead, kindleMuseumRooms, kindleMuseumShaders, setMuseumRenderer } from '../components/museum/museumKindling'
+import { kindleMuseumAhead, kindleMuseumEffects, kindleMuseumRooms, kindleMuseumShaders, setMuseumRenderer } from '../components/museum/museumKindling'
 import { MuseumSoundscape } from '../components/museum/MuseumSoundscape'
 import MuseumGalleryProps, { MuseumFlashBursts } from '../components/museum/MuseumGalleryProps'
 import MuseumCat from '../components/museum/MuseumCat'
@@ -174,6 +180,8 @@ import MuseumGalleryHappenings from '../components/museum/MuseumGalleryHappening
 import { useMuseumDaylightRig, useMuseumLampLight } from '../components/museum/useMuseumGalleryLights'
 import { focusedMuseumProp } from '../utils/museumProps'
 import { museumDecodeSize } from '../utils/museumDecodeSize'
+import { loadMuseumPicture } from '../utils/museumPictureLoader'
+import { MUSEUM_COVER_ASPECT, museumCoverCropRect, museumOriginalWorthwhile } from '../utils/museumPictures'
 import { focusedMuseumBenchSeat, MUSEUM_BENCH, museumBenchStandPosition } from '../utils/museumBenches'
 import { MUSEUM_THIRD_PERSON, museumThirdPersonArm, museumThirdPersonBlend, museumThirdPersonCamera, museumWorldWithoutBenches } from '../utils/museumThirdPerson'
 import { isMuseumVisitorPositionWalkable, isMuseumWheelchairPositionWalkable, moveMuseumVisitor, museumEmoteFits, museumMovementWorld, museumVisitorSeparation, museumVisitorSpace, rollMuseumWheelchair, MUSEUM_VISITOR_RADIUS } from '../utils/museumVisitorMotion'
@@ -198,6 +206,8 @@ const MuseumSelfAvatar = lazy(() => import('../components/museum/MuseumLocalVisi
     .then(module => ({ default: module.MuseumSelfAvatar })))
 // The M map, loaded the first time it opens.
 const MuseumMap = lazy(() => import('../components/museum/MuseumMap'))
+// Only for an address that asks for it (?speed-test).
+const MuseumSpeedTest = lazy(() => import('../components/museum/MuseumSpeedTest'))
 
 // Draws each frame. In third person (and while swinging between views) it
 // draws from the view camera behind the shoulder; otherwise from the eyes.
@@ -361,7 +371,6 @@ const PLAIN_END_DRAPE = makeEndWallDrape(true)
 // compact base tier, then selectively sharpen what the visitor can inspect.
 const DEFAULT_COVER_LOAD_CONCURRENCY = 3
 const BASE_COVER_WIDTH = MUSEUM_BASE_COVER_WIDTH
-const COVER_FRAME_ASPECT = 2.66 / 1.76
 const MAX_NEAR_COVERS = 6
 const MAX_ANTICIPATORY_BASE_COVERS = 12
 const MUSEUM_MOVEMENT_KEYS = new Set([
@@ -704,6 +713,8 @@ function runCoverUploadQueue() {
                 coverUploadsDuringInteraction += 1
             }
             markCoverTextureUploaded(next.gl, next.texture)
+            // (Prints and the photographs in their rooms are measured by whoever asked for them.)
+            if (next.texture.userData.museumCacheKey) letGoOfPixels(next.texture)
         }
         next.resolve(next.texture)
     } catch (cause) {
@@ -738,9 +749,19 @@ function rejectQueuedCoverUpload(index, reason) {
 
 function invalidateRendererCoverUploads(gl) {
     rendererUploadGenerations.set(gl, rendererUploadGeneration(gl) + 1)
-    coverTextureCache.forEach(texture => {
-        texture.needsUpdate = true
+    coverTextureCache.forEach((texture, key) => {
+        if (!texture.userData.pixelsGone) {
+            texture.needsUpdate = true
+            return
+        }
+        // Nothing left here to send again: whoever shows it next loads it.
+        coverTextureCache.delete(key)
+        texture.userData.museumDisposed = true
+        texture.dispose()
     })
+    // (Nor of the lettering: that is written anew.)
+    labelTextureCache.forEach(texture => texture.dispose())
+    labelTextureCache.clear()
     for (let index = coverUploadQueue.length - 1; index >= 0; index -= 1) {
         const job = coverUploadQueue[index]
         if (job.gl !== gl) continue
@@ -846,10 +867,6 @@ function MuseumAlbumWing(props) {
 const MuseumDressing = lazy(() => import('../components/museum/MuseumDressing.jsx'))
 const MuseumRoomFurnishings = lazy(() => import('../components/museum/MuseumDressing.jsx')
     .then(module => ({ default: module.MuseumRoomFurnishings })))
-
-function isFirefoxBrowser() {
-    return typeof navigator !== 'undefined' && /firefox\//i.test(navigator.userAgent || '')
-}
 
 function isWindowsFirefoxBrowser() {
     if (!isFirefoxBrowser()) return false
@@ -1114,21 +1131,14 @@ async function chooseMuseumSharpness(gl, scene, camera, { pace, cancelled }) {
     museumSharpness.choose(dpr, museumFrameBudget(refresh))
 }
 
-// Three updates world matrices even for invisible descendants. Closed rooms
-// and the gallery on the other side of a portal can skip that entire walk.
-function updateVisibleGroupMatrices(force) {
-    if (this.visible) THREE.Group.prototype.updateMatrixWorld.call(this, force)
-}
-
 // Draws a closed room once into a single pixel, one new shader program per
 // step (museumWarmDraw): all sixteen in one frame stood the gallery still for
 // most of a second as a visitor set off. `step` returns true once it is done.
-// `only` picks among its objects.
-function createMuseumRoomWarmup(gl, scene, camera, room, only = () => true) {
+function createMuseumRoomWarmup(gl, scene, camera, room) {
     const interior = scene.getObjectByName(`museum-interior-${room.id}`)
     const objects = []
     interior?.traverse(object => {
-        if ((object.isMesh || object.isPoints || object.isLine || object.isSprite) && only(object)) objects.push(object)
+        if (object.isMesh || object.isPoints || object.isLine || object.isSprite) objects.push(object)
     })
     if (!objects.length) return { step: () => true, heavy: () => false, idle: () => false, cancel() {} }
     const warmCamera = camera.clone()
@@ -1160,8 +1170,6 @@ const WARM_ROOM_WITHIN = 13
 // What of a frame may go into steps while they are waited for.
 const HURRY_MS = 5
 const STANDS_STILL = 0.25
-// Lit by the lamps, which is what makes a shader dear, and never asked for yet.
-const isUnbuilt = (gl, object) => object.isMesh && [object.material].flat().some(material => material?.isMeshStandardMaterial && !gl.properties.get(material).currentProgram)
 // What a step of a warmup may keep the graphics side busy with: a new shader or a large picture.
 const isHeavy = draw => draw.fresh > 0 || draw.sent
 // The hall's shadow map stays as it is: a warmup's draws only sample it.
@@ -1174,12 +1182,6 @@ function withoutShadows(gl, draw) {
         gl.shadowMap.autoUpdate = autoUpdate
         gl.shadowMap.needsUpdate = needsUpdate
     }
-}
-
-function usesTouchControls() {
-    if (typeof window === 'undefined') return false
-    return Boolean(window.matchMedia?.('(pointer: coarse)').matches)
-        || (window.innerWidth < 900 && (navigator.maxTouchPoints || 0) > 0)
 }
 
 function preferLowPowerArtwork(touchMode = usesTouchControls()) {
@@ -1569,21 +1571,22 @@ function BakedWallpaperSurface({
 }
 
 // The hall's papered walls and the plaster behind them (museumHallWalls), one draw each.
-function HallWalls({ layout, materials, sconces }) {
+// (The plaster is the rooms' wall as well: only the paper is the hall's own, `hall`.)
+function HallWalls({ layout, materials, sconces, hall }) {
     const stretches = useMemo(() => museumHallStretches(layout), [layout])
     const damask = useMemo(() => createMuseumHallDamask({ stretches, sconces, tile: WALLPAPER_TILE_SIZE, reach: museumPlainDoorReach(), end: {
         width: (MUSEUM_DIMENSIONS.hallHalfWidth * 2) - 0.28, height: MUSEUM_DIMENSIONS.hallHeight - 0.26, z: layout.hallBackZ + 0.135, fixtures: HALL_END_FIXTURES, tint: HALL_END_TINT,
     } }), [layout.hallBackZ, sconces, stretches])
     const plaster = useMemo(() => createMuseumHallPlaster(stretches, layout.hallBackZ), [layout.hallBackZ, stretches])
     useEffect(() => () => { damask.geometry.dispose(); plaster.dispose() }, [damask, plaster])
-    useFrame(({ camera }) => {
+    useWorldFrame(({ camera }) => {
         MUSEUM_HALL_SIGHT.look(camera)
         damask.show(camera.position, false, MUSEUM_HALL_SIGHT)
     })
     return <>
-        <mesh name="museum-hall-damask" geometry={damask.geometry} receiveShadow>
+        <group ref={hall}><mesh name="museum-hall-damask" geometry={damask.geometry} receiveShadow>
             <WallpaperMaterial materials={materials} width={1} height={1} tiled vertexColors />
-        </mesh>
+        </mesh></group>
         <mesh name="museum-hall-plaster" geometry={plaster}>
             <PlasterMaterial materials={materials} color={HALL_PAINT} textured={false} />
         </mesh>
@@ -1734,7 +1737,7 @@ function BakedIrradianceFloor({
     // A floor longer than anyone can see is drawn only as far as that.
     const axis = depth >= width ? 2 : 0
     const stretch = useMemo(() => (Math.max(width, depth) > 60 ? museumStretch(geometry, axis) : null), [axis, depth, geometry, width])
-    useFrame(({ camera }) => {
+    useWorldFrame(({ camera }) => {
         if (!stretch) return
         const { along, reach } = museumDuskReach(camera, axis, axis ? worldX : worldZ, Math.min(width, depth) / 2)
         stretch(along - (axis ? worldZ : worldX), reach)
@@ -1806,6 +1809,7 @@ function getLabelTexture(title, subtitle = '', { width = 1024, height = 256, dar
     next.magFilter = THREE.LinearFilter
     next.anisotropy = 2
     next.needsUpdate = true
+    next.onUpdate = letGoOfPixels
     if (!photoPlaque) labelTextureCache.set(key, next)
     return next
 }
@@ -1872,6 +1876,7 @@ function createRoomPlaqueBatch(paintings) {
     texture.magFilter = THREE.LinearFilter
     texture.anisotropy = 3
     texture.needsUpdate = true
+    texture.onUpdate = letGoOfPixels
     return { geometry, texture }
 }
 
@@ -1997,6 +2002,7 @@ function createRoomPlaceholderBatch(paintings) {
     texture.magFilter = THREE.LinearFilter
     texture.anisotropy = 1
     texture.needsUpdate = true
+    texture.onUpdate = letGoOfPixels
     return { geometry, texture }
 }
 
@@ -2247,28 +2253,6 @@ function enqueueCoverLoad(task, priority = 0, targetWidth = 0) {
     return request
 }
 
-function museumCoverCropRect(sourceWidth, sourceHeight) {
-    const width = Math.max(1, Number(sourceWidth) || 1)
-    const height = Math.max(1, Number(sourceHeight) || 1)
-    const sourceAspect = width / height
-    if (sourceAspect > COVER_FRAME_ASPECT) {
-        const cropWidth = height * COVER_FRAME_ASPECT
-        return {
-            x: (width - cropWidth) / 2,
-            y: 0,
-            width: cropWidth,
-            height,
-        }
-    }
-    const cropHeight = width / COVER_FRAME_ASPECT
-    return {
-        x: 0,
-        y: (height - cropHeight) / 2,
-        width,
-        height: cropHeight,
-    }
-}
-
 function loadHtmlImage(url, highPriority = false, targetWidth = 0, signal, fit = false) {
     return new Promise((resolve, reject) => {
         const image = new Image()
@@ -2325,7 +2309,7 @@ function loadHtmlImage(url, highPriority = false, targetWidth = 0, signal, fit =
                     // display. Firefox uses this canvas path to keep the crop and
                     // resize work out of WebGL's first texture bind.
                     const crop = fit ? { x: 0, y: 0, width: sourceWidth, height: sourceHeight } : museumCoverCropRect(sourceWidth, sourceHeight)
-                    const size = museumDecodeSize(crop.width, crop.height, targetWidth, { fit, aspect: COVER_FRAME_ASPECT })
+                    const size = museumDecodeSize(crop.width, crop.height, targetWidth, { fit, aspect: MUSEUM_COVER_ASPECT })
                     if (!size.resized) {
                         finish(true, image)
                         return
@@ -2369,7 +2353,6 @@ async function loadDecodedImage(url, highPriority = false, targetWidth = 0, sign
         return loadHtmlImage(url, highPriority, targetWidth, signal, fit)
     }
     const controller = new AbortController()
-    let decoded = null
     let timedOut = false
     let timeoutFailure = null
     let rejectInterrupt = () => {}
@@ -2390,86 +2373,12 @@ async function loadDecodedImage(url, highPriority = false, targetWidth = 0, sign
         rejectInterrupt(timeoutFailure)
     }, highPriority ? 6500 : 4500)
     try {
-        const response = await Promise.race([
-            fetch(developmentMediaUrl(url), {
-                cache: 'force-cache',
-                credentials: 'omit',
-                priority: highPriority ? 'high' : 'low',
-                signal: controller.signal,
-            }),
-            interrupted,
-        ])
-        if (!response.ok) throw new Error(`Museum cover request failed (${response.status})`)
-        const blob = await Promise.race([response.blob(), interrupted])
-        if (signal?.aborted) throw signal.reason || museumAbortError()
-        // With the size known from the file header, decode, crop and resize in
-        // one call: the browser does all of it off the main thread. Resizing an
-        // already decoded bitmap (below) runs on the main thread instead.
-        const headerSize = targetWidth > 0
-            ? imageHeaderSize(await Promise.race([blob.slice(0, 65536).arrayBuffer(), interrupted])) : null
-        const headerCrop = headerSize && (fit ? { x: 0, y: 0, width: headerSize.width, height: headerSize.height }
-            : museumCoverCropRect(headerSize.width, headerSize.height))
-        const headerResize = headerCrop && museumDecodeSize(headerCrop.width, headerCrop.height, targetWidth, { fit, aspect: COVER_FRAME_ASPECT })
-        if (headerResize?.resized) {
-            const crop = headerCrop
-            const request = createImageBitmap(blob, Math.round(crop.x), Math.round(crop.y), Math.round(crop.width), Math.round(crop.height), {
-                imageOrientation: 'flipY',
-                premultiplyAlpha: 'none',
-                resizeWidth: headerResize.width,
-                resizeHeight: headerResize.height,
-                // Chrome resizes on the main thread: the high-quality filter
-                // cost a print over 100 ms at a 4x CPU throttle.
-                resizeQuality: fit ? 'medium' : 'high',
-            })
-            request.then((bitmap) => {
-                if (timedOut || signal?.aborted) bitmap.close?.()
-            }, () => {})
-            return await Promise.race([request, interrupted])
-        }
-        const decodeRequest = createImageBitmap(blob, {
-            // WebGL ignores Texture.flipY for ImageBitmap sources, so perform
-            // the upload-space flip during off-thread decoding instead.
-            imageOrientation: 'flipY',
-            premultiplyAlpha: 'none',
-        })
-        decodeRequest.then((bitmap) => {
+        const request = loadMuseumPicture(new URL(developmentMediaUrl(url), window.location.href).href, { highPriority, targetWidth, fit, signal: controller.signal })
+        request.then((bitmap) => {
             if (timedOut || signal?.aborted) bitmap.close?.()
         }, () => {})
-        decoded = await Promise.race([decodeRequest, interrupted])
-        if (signal?.aborted) {
-            decoded.close?.()
-            decoded = null
-            throw signal.reason || museumAbortError()
-        }
-        const decodedCrop = fit ? { x: 0, y: 0, width: decoded.width, height: decoded.height } : museumCoverCropRect(decoded.width, decoded.height)
-        const decodedResize = museumDecodeSize(decodedCrop.width, decodedCrop.height, targetWidth, { fit, aspect: COVER_FRAME_ASPECT })
-        if (targetWidth > 0 && decoded.width > 0 && decoded.height > 0 && decodedResize.resized) {
-            const crop = decodedCrop
-            const resizeRequest = createImageBitmap(
-                decoded,
-                crop.x,
-                crop.y,
-                crop.width,
-                crop.height,
-                {
-                    resizeWidth: decodedResize.width,
-                    resizeHeight: decodedResize.height,
-                    resizeQuality: fit ? 'medium' : 'high',
-                },
-            )
-            resizeRequest.then((bitmap) => {
-                if (timedOut || signal?.aborted) bitmap.close?.()
-            }, () => {})
-            const resized = await Promise.race([resizeRequest, interrupted])
-            decoded.close?.()
-            decoded = null
-            return resized
-        }
-        const result = decoded
-        decoded = null
-        return result
+        return await Promise.race([request, interrupted])
     } catch (cause) {
-        decoded?.close?.()
         if (signal?.aborted) throw signal.reason || museumAbortError()
         if (timedOut) throw timeoutFailure || new Error('Museum cover timed out while decoding')
         // A timed-out request or a real HTTP miss will not improve by issuing
@@ -2514,6 +2423,7 @@ function requestMuseumCoverTexture(album, targetWidth = 960, priority = targetWi
         }
         let lastError = null
         for (const url of urls) {
+            if (url === album.coverImageUrl && urls.length > 1 && !museumOriginalWorthwhile(lastError)) continue
             try {
                 if (signal.aborted || requestEpoch !== coverPipelineEpoch) {
                     throw signal.reason || museumAbortError()
@@ -3666,7 +3576,7 @@ const curtainPush = { open: 0, at: 0 }
 // Hangings (and other things made in two versions) drawn plainer from far down the hall.
 function DistantCloth({ near, far, beyond = museumTouch() ? 7 : 17, ...props }) {
     const cloth = useRef(null)
-    useFrame(({ camera }) => {
+    useWorldFrame(({ camera }) => {
         const at = cloth.current.matrixWorld.elements
         cloth.current.geometry = Math.hypot(at[12] - camera.position.x, at[14] - camera.position.z) > beyond ? far : near
     })
@@ -3867,7 +3777,7 @@ function VaultedCeiling({ layout, centerZ, materials, fixtures }) {
         return { geometry: shell, stretch: museumStretch(shell, 2) }
     }, [centerZ, fixtures, layout.hallLength])
     useEffect(() => () => geometry.dispose(), [geometry])
-    useFrame(({ camera }) => {
+    useWorldFrame(({ camera }) => {
         const { along, reach } = museumDuskReach(camera)
         stretch(along, reach)
     })
@@ -4154,6 +4064,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
     // Nearby rooms can stream their prints behind a closed curtain. Draw the
     // interior from the first opening frame through the final closing frame.
     const interiorVisible = gateOpen || !gateClosed
+    const interiorWorld = useInnerWorld(interiorVisible)
     const publishBaseReady = useCallback((nextReady) => {
         if (baseReadyRef.current === nextReady) return
         baseReadyRef.current = nextReady
@@ -4267,7 +4178,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
             </MuseumWithinReach>
             {/* Deferred interiors remain behind closed physical gates. Once built,
                 their presentation stays resident and visibility remains cheap. */}
-            {constructed && <group updateMatrixWorld={updateVisibleGroupMatrices} visible={interiorVisible} name={`museum-interior-${room.id}`}>
+            {constructed && <MuseumWorld value={interiorWorld}><group updateMatrixWorld={updateVisibleGroupMatrices} visible={interiorVisible} name={`museum-interior-${room.id}`}>
                 <MuseumRoomFurnishings room={room} roomIndex={roomIndex} materials={materials} shadowsEnabled={shadowsEnabled} />
                 <BakedIrradianceFloor
                     position={[room.centerX, -0.11, room.centerZ]}
@@ -4354,7 +4265,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                 readinessVersion={readinessVersion}
             />
             <MuseumChandeliers positions={chandeliers} ceilingY={ceilingFixtureY} materials={materials} />
-            </group>}
+            </group></MuseumWorld>}
             <MuseumWithinReach x={room.innerX} z={room.centerZ} to={museumPlainDoorReach()}>
             <AnimatedPortalGate
                 roomId={room.id}
@@ -4427,8 +4338,10 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
         ...layout.dressing.hallPlants.map(item => bakedFloorOccluder(item, 0, hallCenterZ, 0.075)),
         ...layout.dressing.displays.filter(item => !item.roomId).map(item => bakedFloorOccluder(item, 0, hallCenterZ, 0.15)),
     ], [hallCenterZ, layout.desk, layout.dressing.displays, layout.dressing.hallPlants, layout.dressing.lobbyPlants])
+    const hall = useMuseumHallInSight(layout.rooms)
     return (
         <group>
+            <group ref={hall}>
             <BakedIrradianceFloor
                 position={[0, -0.11, hallCenterZ]}
                 size={[MUSEUM_DIMENSIONS.hallHalfWidth * 2, layout.hallLength]}
@@ -4440,7 +4353,9 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                 lamps={hallFloorLamps}
             />
             <VaultedCeiling layout={layout} centerZ={hallCenterZ} materials={materials} fixtures={ceilingLights} />
-            <HallWalls layout={layout} materials={materials} sconces={hallSconcePlacements} />
+            </group>
+            <HallWalls layout={layout} materials={materials} sconces={hallSconcePlacements} hall={hall} />
+            <group ref={hall}>
             {bays.map(bay => (
                 <group key={bay.centerZ}>
                     <DistanceManagedDoorWall
@@ -4491,6 +4406,7 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                     renderOrder={22}
                 />
             </group>
+            </group>
             {layout.rooms.map((room, roomIndex) => (
                 <CategoryRoom
                     key={room.id}
@@ -4516,6 +4432,7 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                     enabled={Boolean(detailedRoom)}
                 />
             )}
+            <group ref={hall}>
             <MuseumChandeliers
                 sight={MUSEUM_HALL_SIGHT}
                 positions={chandelierPositions}
@@ -4530,6 +4447,7 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                 WoodMaterial={WoodMaterial}
                 reflectionsEnabled={reflectionsEnabled}
             />
+            </group>
             <MuseumDecalSet {...decals} />
         </group>
     )
@@ -6115,7 +6033,7 @@ function MuseumBaseLights({ touchMode, wing = false }) {
     )
 }
 
-const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, rehearsalRoom, trip, portalBusy, veil, startAtPainting, onRest, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onViewReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson }) {
+const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, rehearsalRoom, trip, portalBusy, veil, startAtPainting, onRest, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onViewReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson, doorsRef }) {
     // Two world slots beside the gallery: the album wing, and a photo room
     // stepped into from one of its prints. Inside a photo room its album stays
     // mounted (hidden), so walking back out is instant and lands at the print.
@@ -6135,8 +6053,12 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     // The photo room in use, else the one kept built beside its album
     // (useMuseumRoomRehearsal). It mounts hidden, so React builds it at idle
     // priority a slice at a time, and is revealed a deferred render later.
-    const beside = ahead && !photoWorld ? trip.beside : rehearsalRoom
-    const keptRoom = photoWorld ?? (beside && beside.returnTo === albumWing ? beside : null)
+    // (On the way into one that was not: the last stays till the passage rests, letting go
+    // of it takes time as well.)
+    const onTheWay = useMuseumRoomOnTheWay(ahead && !photoWorld ? ahead : null)
+    const beside = ahead && !photoWorld ? [trip.beside, onTheWay] : [rehearsalRoom]
+    const keptRooms = photoWorld ? [photoWorld] : [...new Set(beside)].filter(room => room && room.returnTo === albumWing)
+    const keptRoom = keptRooms.at(-1)
     const roomOnStage = useDeferredValue(photoWorld)
     // (In a photo room everything moves, and what it is made of is there.)
     const away = Boolean(photoWorld || trip)
@@ -6179,12 +6101,20 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     const photoTheme = photoWorld ? museumPhotoTheme(photoWorld.theme) : null
     const fog = isMuseumPhotoRoom(wing) ? photoTheme.fog : wing ? { color: '#151310', near: 1e5, far: 2e5 } : { color: '#151310', near: 30, far: 120 }
     const materials = useMuseumMaterials()
-    const spotlightSlots = !touchMode && !isFirefoxBrowser() ? 2 : 1
+    const spotlightSlots = museumCeilingLamps(touchMode)
     // (Before anything here is given its shader.)
     useMemo(() => setMuseumCeilingLamps(spotlightSlots), [spotlightSlots])
     const gl = useThree(state => state.gl)
     const scene = useThree(state => state.scene)
     const stageData = useMemo(() => ({ gallery: scene }), [scene])
+    // What only shows rests while the visitor is somewhere else (useWorldFrame);
+    // either world is in the picture again as soon as a passage begins.
+    const [galleryWorld] = useState(() => ({ left: false }))
+    const [albumWorld] = useState(() => ({ left: false }))
+    useLayoutEffect(() => {
+        galleryWorld.left = Boolean(wing) && !trip
+        albumWorld.left = isMuseumPhotoRoom(wing) && !trip
+    }, [albumWorld, galleryWorld, trip, wing])
     const camera = useThree(state => state.camera)
     // How far the graphics side has got with what it was last given, and whether
     // somebody is on the move: a new shader can hold up a frame, unseen while the
@@ -6320,6 +6250,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     // round, is there (onViewReady). Then what is hidden: the cat, a wheelchair's
     // flames, a few shaders to a frame; the rooms come after, behind their curtains.
     const restOfScene = useRef(null)
+    const [viewReady, setViewReady] = useState(false)
     useEffect(() => {
         if (!sceneReady) return undefined
         const stop = new AbortController()
@@ -6335,19 +6266,14 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             const around = [...covered, ...museumFirstView(scene, camera).behind]
             gl.compile(museumPartOfScene(scene, around), camera)
             await drawOnce(around)
-            if (cancelled()) return
-            // The room behind the first door is up by now, and somebody who sets off
-            // at once is there in seconds. The one or two materials only a room has
-            // hold up a frame for a tenth of a second each: here nobody sees it.
-            const next = layout.rooms.find(room => scene.getObjectByName(`museum-interior-${room.id}`))
-            if (next) {
-                const interior = scene.getObjectByName(`museum-interior-${next.id}`)
-                sharePrograms(interior)
-                const lit = []
-                interior.traverse(object => { if (isUnbuilt(gl, object)) lit.push(object) })
-                gl.compile(museumPartOfScene(scene, lit), camera)
-                const chosen = new Set(lit)
-                await warmInFrames(() => createMuseumRoomWarmup(gl, scene, camera, next, object => chosen.has(object)), stop.signal, { hurry: true })
+            // (Only whoever comes back to where they stood has rooms already: there they are.)
+            for (const room of layout.rooms) {
+                const interior = cancelled() ? null : scene.getObjectByName(`museum-interior-${room.id}`)
+                if (!interior) continue
+                const inside = []
+                interior.traverse(object => inside.push(object))
+                gl.compile(museumPartOfScene(scene, inside), camera)
+                await warmInFrames(() => createMuseumRoomWarmup(gl, scene, camera, room), stop.signal, { hurry: true })
             }
             if (cancelled()) return
             museumCovered.show()
@@ -6355,6 +6281,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             if (!touchMode) await chooseMuseumSharpness(gl, scene, camera, { pace: refresh, cancelled })
             if (cancelled()) return
             onViewReady()
+            setViewReady(true)
             // (A room may have come up meanwhile.)
             sharePrograms(scene)
             const { hidden } = museumFirstView(scene, camera)
@@ -6365,6 +6292,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             // Whatever is left builds as it comes into view.
             museumCovered.show()
             onViewReady()
+            setViewReady(true)
         })
         return () => {
             stop.abort()
@@ -6402,11 +6330,12 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         pendingRoomWarmup.current()
     })
     const preparationFailed = useCallback(() => onRendererStatus?.('restart'), [onRendererStatus])
-    // (From behind the start screen on: most of it is done before the first step.)
-    const prepareNearby = sceneReady && !wing && !portalBusy
+    // (From behind the start panel on: most of it is done before the first step. Any
+    // sooner, and everybody waits for it.)
+    const prepareNearby = viewReady && !wing && !portalBusy
     const preparedRooms = useMuseumPreparation({
         rooms: layout.rooms,
-        initialIds: controlsEnabled.activeRoomIds,
+        initialIds: controlsEnabled.builtRoomIds,
         nearbyIds: controlsEnabled.activeRoomIds,
         enabled: prepareNearby,
         busy: museumInteractionIsBusy,
@@ -6424,6 +6353,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         if (passable) passableRoomIds.current.add(roomId)
         else passableRoomIds.current.delete(roomId)
     }, [])
+    // (For the page: the speed test walks through them.)
+    useEffect(() => { doorsRef.current = passableRoomIds.current }, [doorsRef])
     // The collision sweep (tests/browser/museum-collision-sweep.mjs) tests the
     // controller's own world, chairs and open gates. Development-only.
     useEffect(() => {
@@ -6450,7 +6381,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             {/* Always attached (pushed out of sight inside a wing): adding or
                 removing fog changes every shader in the scene. */}
             <fog attach="fog" args={['#151310', 30, 120]} color={fog.color} near={fog.near} far={fog.far} />
-            <group updateMatrixWorld={updateVisibleGroupMatrices} visible={!wing}>
+            <MuseumWorld value={galleryWorld}><group updateMatrixWorld={updateVisibleGroupMatrices} visible={!wing}>
                 <MuseumBaseLights touchMode={touchMode} />
                 <MainHall
                     streamArtwork={!wing}
@@ -6475,8 +6406,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                 <DetailPaintingStandIn />
                 <MuseumWheelchairs chairs={chairs} ride={ride} world={layout}
                     visitorCollidersRef={localMultiplayer ? visitorColliders : null} />
-            </group>
-            {albumWing && <group updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === albumWing}>
+            </group></MuseumWorld>
+            {albumWing && <MuseumWorld value={albumWorld}><group updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === albumWing}>
                 <MuseumStage ref={albumScene} userData={stageData}>
                     <MuseumBaseLights touchMode={touchMode} wing />
                     <MuseumSpotlightSlots count={spotlightSlots} />
@@ -6487,18 +6418,19 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                         drawPlaceholder={drawMuseumArtworkPlaceholder} materials={materials} Floor={FloorMaterial} Label={LabelPlane}
                         Wallpaper={WallpaperMaterial} inspectionWidth={inspectionWidth} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint} requestFrames={requestMuseumFrames} /></Suspense>
                 </MuseumStage>
-            </group>}
+            </group></MuseumWorld>}
             {albumWing && wing === albumWing && !trip && !touchMode && <MuseumRoomsAhead wing={albumWing} />}
-            {keptRoom && <MuseumRoomWarmup holder={keptRoomHolder} room={keptRoom} active={!trip && !isMuseumPhotoRoom(wing)} requestFrames={requestMuseumFrames} />}
-            {keptRoom && <group ref={keptRoomHolder} updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === keptRoom}>
-                <Activity key={museumVisitorSpace(keptRoom)} mode={roomOnStage && roomOnStage === keptRoom ? 'visible' : 'hidden'}>
+            {keptRoom && <MuseumRoomWarmup holder={keptRoomHolder} room={keptRoom} active={onTheWay === keptRoom || (!trip && !isMuseumPhotoRoom(wing))} onTheWay={onTheWay === keptRoom}
+                requestFrames={requestMuseumFrames} />}
+            {keptRooms.map(room => <group key={museumVisitorSpace(room)} ref={room === keptRoom ? keptRoomHolder : null} updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === room}>
+                <Activity mode={roomOnStage && roomOnStage === room ? 'visible' : 'hidden'}>
                     <Suspense fallback={null}>
-                        <MuseumPhotoRoom world={keptRoom} visible={wing === keptRoom}
+                        <MuseumPhotoRoom world={room} visible={wing === room}
                             spotlightSlots={spotlightSlots} touchMode={touchMode} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint}
                             requestFrames={requestMuseumFrames} drawPlaceholder={drawMuseumArtworkPlaceholder} />
                     </Suspense>
                 </Activity>
-            </group>}
+            </group>)}
             <RendererHealth input={touchInput} onPause={onPause} onStatus={onRendererStatus} />
             <CameraPreferenceSync preferences={preferences} touchMode={touchMode} />
             <AnticipatoryRoomPreloader
@@ -6616,7 +6548,8 @@ function CatalogStatus({ error, onRetry }) {
 const CANVAS_RESIZE = { debounce: 0 }
 const STOPPED_MS = 120
 const HALL_PATIENCE_MS = 8000
-if (supportsImmersiveGallery()) kindleMuseumAhead({ antialias: !isFirefoxBrowser(), touch: usesTouchControls() })
+void kindleMuseumAhead()
+kindleMuseumEffects()
 
 export default function ImmersiveGalleryDesktop() {
     const previewParams = import.meta.env.DEV ? new URLSearchParams(window.location.search) : null
@@ -6650,7 +6583,9 @@ export default function ImmersiveGalleryDesktop() {
         if (follow) setFollowResult(follow)
     }, [])
     // Opening a friend's link means joining them, whatever was chosen before.
-    const localMultiplayer = avatarPreviewMode || (multiplayerAvailable && (joinMode === 'together' || Boolean(joinTarget)))
+    // (A walk that measures itself goes alone: nobody should meet it.)
+    const [speedTest] = useState(() => museumSpeedTestWanted())
+    const localMultiplayer = !speedTest && (avatarPreviewMode || (multiplayerAvailable && (joinMode === 'together' || Boolean(joinTarget))))
     const roomStatusOverride = developmentMultiplayer ? previewParams.get('museum-room-status') : null
     const roomView = avatarPreviewMode ? null
         : museumRoomStatusView({ mode: localMultiplayer ? 'together' : 'alone', status: roomStatus, ...roomOthers,
@@ -6927,17 +6862,19 @@ export default function ImmersiveGalleryDesktop() {
     const developmentPerf = import.meta.env.DEV && previewParams?.get('museum-perf') === '1'
     const roomPreviewModes = useMemo(() => ['skylight', 'room', 'inspect', 'portal', 'end', 'join', 'plaques', 'arch', 'sign', 'plant'], [])
     const visualPreview = import.meta.env.DEV && ['lobby', 'hall', 'entrance', 'reception', 'display', 'sculpture', ...roomPreviewModes].includes(previewMode)
-    const initialActiveRoomIds = useMemo(
-        () => initialMuseumRoomIds(
+    // Whoever comes back to where they stood finds the rooms there built. Anybody
+    // else starts out in the lobby: theirs come behind the start screen, one at a
+    // time and got ready as they should be (useMuseumPreparation).
+    const [initialActiveRoomIds, roomsReturnedTo] = useMemo(() => {
+        const back = tabStorage.getItem(RETURN_KEY) === 'true'
+        const ids = initialMuseumRoomIds(
             layout,
-            tabStorage.getItem(RETURN_KEY) === 'true'
-                ? safeSessionPosition(layout)
-                : { x: layout.spawn[0], z: layout.spawn[2] },
+            back ? safeSessionPosition(layout) : { x: layout.spawn[0], z: layout.spawn[2] },
             touchMode ? 15 : 20,
             1,
-        ),
-        [layout, touchMode],
-    )
+        )
+        return [ids, back ? ids : []]
+    }, [layout, touchMode])
     const previewRoomId = visualPreview && roomPreviewModes.includes(previewMode)
         ? layout.rooms[previewRoomIndex]?.id
         : null
@@ -7020,7 +6957,7 @@ export default function ImmersiveGalleryDesktop() {
             setFocused(null)
             standMuseumCrouch(touchInput.current.crouch, true)
             setTrip({ painting, destination, phase: 'jump' })
-            if (!fixture) trackAlbumView(album.albumId)
+            if (!fixture && !speedTest) trackAlbumView(album.albumId)
         } catch {
             if (!controller.signal.aborted) setPortalError('This album could not load. Interact with its painting to try again.')
         } finally {
@@ -7029,7 +6966,7 @@ export default function ImmersiveGalleryDesktop() {
                 setLoadingAlbum(false)
             }
         }
-    }, [trip, wing, useDevelopmentFixture, getIdToken, setFocused, prepareAlbum, developmentPhotoTheme, rehearsalRoom])
+    }, [trip, wing, useDevelopmentFixture, getIdToken, setFocused, prepareAlbum, developmentPhotoTheme, rehearsalRoom, speedTest])
     // Join links: open the friend's album the normal way once the walk has
     // started; MuseumLocalVisitors then places this visitor beside them.
     useEffect(() => {
@@ -7116,15 +7053,17 @@ export default function ImmersiveGalleryDesktop() {
             // Older implementations can reject synchronously.
         }
     }, [touchMode, avatarPreviewMode, localMultiplayer, playerAvatarId])
-    const startPanel = !locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump
+    const startPanel = !speedTest && !locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump
     const controlsEnabled = useMemo(() => ({
         locked,
         activeRoomId: renderedActiveRoomId,
         activeRoomIds: renderedActiveRoomIds,
-    }), [locked, renderedActiveRoomId, renderedActiveRoomIds])
+        builtRoomIds: visualPreview ? previewRoomIds : activeRoomIds ?? roomsReturnedTo,
+    }), [activeRoomIds, locked, previewRoomIds, renderedActiveRoomId, renderedActiveRoomIds, roomsReturnedTo, visualPreview])
     const motionSuppressed = reducedMotion && !motionOverride
     // The M map of the space the visitor is in (MuseumMap reads the camera and visitors through mapThree).
     const mapThree = useRef(null)
+    const doorsRef = useRef(null)
     const [mapOpen, setMapOpen] = useMuseumMap(sceneReady && locked && !avatarPreviewMode && !visualPreview && !developmentTour)
     const canvasCamera = useMemo(() => ({
         fov: touchMode ? Math.max(68, preferences.fov) : preferences.fov,
@@ -7163,6 +7102,17 @@ export default function ImmersiveGalleryDesktop() {
         // answer until the graphics side is through with all it has been given.)
         gl.extensions.has('WEBGL_multi_draw')
         void kindleMuseumShaders(gl).catch(() => {})
+    }, [touchMode])
+    useEffect(() => () => setMuseumKitRenderer(null), [])
+    // What the speed test has to hand, as of now.
+    const speedStage = useRef(null)
+    useEffect(() => {
+        if (speedTest) speedStage.current = { three: mapThree.current, input: touchInput, lookScale: (touchMode ? 0.003 : 0.0024) * preferences.sensitivity,
+            world: wing || layout, busy: portalBusy, walking: locked, openAlbum, doors: doorsRef, thirdPerson, showThirdPerson: chooseThirdPerson }
+    })
+    const startSpeedTest = useCallback(() => {
+        wantsToPlay.current = true
+        setPlayMode(touchMode ? 'touch' : 'drag')
     }, [touchMode])
     if (error) return <CatalogStatus error={error} onRetry={() => {
         setError('')
@@ -7249,6 +7199,7 @@ export default function ImmersiveGalleryDesktop() {
                         thirdPerson={thirdPerson}
                         thirdPersonOn={thirdPersonOn}
                         onThirdPerson={chooseThirdPerson}
+                        doorsRef={doorsRef}
                     />
                 </Suspense>
             </Canvas>}
@@ -7285,7 +7236,10 @@ export default function ImmersiveGalleryDesktop() {
             {localMultiplayer && locked && emoteStatus && <div className="museum-emote-status" role="status">{emoteStatus}</div>}
             {/* (Under the start panel nobody could see it; what tests the gallery takes it for the walk's beginning.) */}
             {sceneReady && !portalBusy && (locked || visualPreview || developmentTour || developmentJump) && <div className="museum-crosshair" aria-hidden="true" />}
-            {hallReady && <MuseumPromptsAhead />}
+            {/* (The map as well, unless they have set off already.) */}
+            {hallReady && <MuseumPromptsAhead>
+                {!locked && <Suspense fallback={null}><MuseumMap ahead world={layout} three={mapThree} touchMode={touchMode} /></Suspense>}
+            </MuseumPromptsAhead>}
             {cameraFlash > 0 && <div key={cameraFlash} className={`museum-camera-flash${motionSuppressed ? ' museum-camera-flash--soft' : ''}`} aria-hidden="true" />}
             {sceneReady && locked && !portalBusy && (wheelchairStatus.riding || wheelchairStatus.nearby || wheelchairStatus.bench) && (
                 <div className="museum-wheelchair-hud" role="status">
@@ -7393,6 +7347,7 @@ export default function ImmersiveGalleryDesktop() {
                     </details>
                 </div>
             )}
+            {speedTest && <Suspense fallback={null}><MuseumSpeedTest stage={speedStage} ready={hallReady} onStart={startSpeedTest} onEnd={pauseGallery} /></Suspense>}
             {/* (Only seen where it takes a moment: .museum-stepping-into.) */}
             {trip && trip.destination && trip.destination === steppingInto && (
                 <div className="museum-stepping-into" data-leaving={trip.phase !== 'jump'} role="status">

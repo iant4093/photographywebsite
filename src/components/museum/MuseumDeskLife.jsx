@@ -1,10 +1,10 @@
 import { earlyEffect } from './museumOneEffect'
 import { useEffect, useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { museumHappeningAt, museumNow } from '../../utils/museumHappenings'
+import { useWorldFrame } from './useWorldFrame'
 
 // Somebody was here a minute ago: tea still steaming on the reception desk, and
 // the guestbook's page lifting in the draught, turning over now and then (from
@@ -192,7 +192,7 @@ export default function MuseumDeskLife({ desk }) {
     }, [])
     useEffect(() => () => { page.sheet.dispose(); page.open.dispose(); page.ink.dispose(); page.material.dispose() }, [page])
     const lift = useRef(0)
-    useFrame((_, delta) => {
+    useWorldFrame((_, delta) => {
         const { museumAmbientTime, museumAmbientMotion, museumVisitor } = MUSEUM_AMBIENT_UNIFORMS
         const visitor = museumVisitor.value
         const moving = museumAmbientMotion.value

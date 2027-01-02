@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { seeded } from '../kit'
-import { bake, limb } from './ReefGarden'
+import { bake, bakeInParts, limb } from './ReefGarden'
 
 // What stands in the blue between the coral garden and the far ridges (see
 // ReefTheme): a galleon broken on the sand, a sea arch and coral pinnacles.
@@ -244,9 +244,20 @@ export function wreckMatrix() {
         .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(WRECK.list, WRECK.turn, 0.05, 'YXZ')))
 }
 
-export const wreckGeometry = () => bake(wreckParts()).applyMatrix4(wreckMatrix())
-export const pinnacleGeometry = (growth = 1) => {
-    const parts = PINNACLES.map(([x, z, height, radius, seed], index) => bake(pinnacleParts(seed, height, radius, (index < 3 ? 1 : 0.5) * growth)).translate(x, 0, z))
+// (In parts, for roomPrebuild.)
+export function* wreckGeometry() {
+    const parts = wreckParts()
+    yield
+    return (yield* bakeInParts(parts)).applyMatrix4(wreckMatrix())
+}
+export function* pinnacleGeometry(growth = 1) {
+    const parts = []
+    for (const [index, [x, z, height, radius, seed]] of PINNACLES.entries()) {
+        const grown = pinnacleParts(seed, height, radius, (index < 3 ? 1 : 0.5) * growth)
+        yield
+        parts.push((yield* bakeInParts(grown)).translate(x, 0, z))
+        yield
+    }
     parts.push(bake(archParts()).rotateY(ARCH.turn).translate(ARCH.x, 0, ARCH.z))
     return mergeGeometries(parts, false)
 }

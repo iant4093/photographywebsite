@@ -16,6 +16,9 @@ const SHADOW_LAYER = 2
 
 // The room's sun, aimed at the middle of the floor. Made while rendering: a
 // room rehearsed out of sight runs no effects, and a shadow decides its shaders.
+// It lets go of its shadow map as it is taken out of the room, which a room only
+// put out of sight after a visit does not do: an effect would be cleaned up then
+// as well, and whoever stepped back in saw the shadows come a few frames late.
 export function createRoomSun(theme, shadows) {
     const { light, width, length } = theme
     const sun = new THREE.DirectionalLight(light.sun, light.sunIntensity)
@@ -40,6 +43,10 @@ export function createRoomSun(theme, shadows) {
     for (const x of [-width / 2 - MARGIN, width / 2 + MARGIN]) for (const z of [MARGIN, -length - MARGIN]) for (const y of [0, 3]) {
         box.expandByPoint(corner.set(x, y, z).applyMatrix4(view))
     }
+    sun.addEventListener('removed', () => {
+        shadow.map?.dispose()
+        shadow.map = null
+    })
     const { camera } = shadow
     camera.left = box.min.x
     camera.right = box.max.x
@@ -111,7 +118,9 @@ const kindOf = object => {
 }
 
 // Runs a room's shadow map. `warm(gl, scene)` draws it a few casters a call
-// while the room is still hidden and returns true when done; `update(gl,
+// while the room is still hidden and returns true when done, and null where there is
+// nothing to do but wait for its shaders; `hurried`, somebody waits for it and
+// nothing moves: then it takes all it can at once. `update(gl,
 // scene, delta)`, once the room is shown, carries on where that got to, adds what the
 // room's effects made, and drops whatever turns out to move. Never more than
 // one new kind of caster at a time: each has its own program to build.
@@ -153,7 +162,8 @@ export function createRoomShadows(sun) {
     let time = -1
     let checks = 0
     // Casters let in so far, and the next few.
-    const advance = (gl, scene) => {
+    let added = 0
+    const advance = (gl, scene, hurried = false) => {
         const waiting = markRoomShadows(scene, excluded).filter(object => {
             object.castShadow = ready.has(object)
             return !object.castShadow
@@ -161,13 +171,13 @@ export function createRoomShadows(sun) {
         let fresh = false
         let count = 0
         for (const object of waiting) {
-            if (count >= CASTERS_PER_STEP) break
+            if (count >= CASTERS_PER_STEP && !hurried) break
             const kind = kindOf(object)
             if (!kinds.has(kind)) request(gl, scene, object)
             if (!linked(gl, kind)) continue
             // One kind drawn for the first time a call.
             if (!drawn.has(kind)) {
-                if (fresh) continue
+                if (fresh && !hurried) continue
                 fresh = true
                 drawn.add(kind)
             }
@@ -176,6 +186,7 @@ export function createRoomShadows(sun) {
             count += 1
         }
         if (count || !waiting.length) sun.shadow.needsUpdate = true
+        added = count
         return waiting.length <= count
     }
     // Looking away from everything, at a layer only the lights and the casters
@@ -199,9 +210,12 @@ export function createRoomShadows(sun) {
         prepare(gl, scene) {
             for (const object of markRoomShadows(scene, excluded)) if (!kinds.has(kindOf(object))) request(gl, scene, object)
         },
-        warm(gl, scene) {
+        warm(gl, scene, { hurried = false } = {}) {
             if (warmed) return true
-            if (primed) warmed = advance(gl, scene)
+            if (primed) {
+                warmed = advance(gl, scene, hurried)
+                if (!warmed && !added) return null
+            }
             primed = true
             const visible = scene.visible
             const shown = [...ready]

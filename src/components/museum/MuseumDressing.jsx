@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/immutability -- Three.js scene environment state is managed by the renderer lifecycle. */
-import { useFrame, useThree } from '@react-three/fiber'
+import { useThree } from '@react-three/fiber'
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -34,6 +34,7 @@ import { createMuseumBenchGeometry } from '../../utils/museumFurnitureGeometry'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { applyMuseumFinish, museumFinish } from '../../utils/museumGalleryFinish'
+import { useWorldFrame } from './useWorldFrame'
 
 const DARK_BRASS = '#735332'
 const LAMP_BRASS = '#a87c43'
@@ -414,7 +415,7 @@ function SalonRugs({ benches, texture, sight = null }) {
         return { geometry: merged, show: layeredIndex(merged, spans, museumTouch() ? 6 : 24) }
     }, [benches])
     useEffect(() => () => geometry.dispose(), [geometry])
-    useFrame(({ camera }) => {
+    useWorldFrame(({ camera }) => {
         sight?.look(camera)
         show(camera.position, false, sight)
     })
@@ -551,7 +552,7 @@ function DisplayBatch({ displays, materials, hall = false }) {
     useEffect(() => () => {
         Object.values(layers).forEach(layer => layer?.geometry.dispose())
     }, [layers])
-    useFrame(({ camera }) => {
+    useWorldFrame(({ camera }) => {
         const sight = hall ? MUSEUM_HALL_SIGHT : null
         sight?.look(camera)
         layers.wood?.show(camera.position, false, sight)
@@ -660,7 +661,7 @@ const DESK_LAMP = Object.freeze({ x: -0.76, y: 0.292, z: -0.43 })
 function DeskLampLight({ surfaceY }) {
     const pool = useRef(null)
     const texture = useMemo(() => museumLampPoolTexture(), [])
-    useFrame(() => {
+    useWorldFrame(() => {
         if (pool.current) pool.current.opacity = 0.62 * MUSEUM_SKY_UNIFORMS.lampGain.value
     })
     return (
@@ -848,7 +849,7 @@ function LobbyWallPieces({ layout }) {
     const hour = useRef(null)
     const minute = useRef(null)
     const looked = useRef(-1)
-    useFrame(() => {
+    useWorldFrame(() => {
         if (!pendulum.current) return
         // One swing a second, held still with the rest of the room's motion.
         pendulum.current.rotation.z = 0.115 * Math.sin(MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime.value * Math.PI)

@@ -22,7 +22,7 @@ import { createPair, PairPlaces } from './PairPlaces'
 import { PhotoLight } from './PhotoLight'
 import { ReefSwimmers } from './ReefSwimmers'
 import { StaticBatch } from './LairReefBatch'
-import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { likelyRoomQuality, piece, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { prefersReducedMotion, useDaylight, useSeason } from './roomAmbience'
 import { museumSeason } from '../../../../utils/museumDaylight'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
@@ -697,9 +697,10 @@ const ridgeNoise = (() => {
 // Round the horizon once, in steps of a hand's breadth: brain corals and
 // boulders swell from each crest; fans and branches stand on it.
 const RIDGE_STEPS = 2048
-function ridgeTable() {
+function* ridgeTable() {
     const data = new Uint16Array(RIDGE_STEPS * 4)
     for (let step = 0; step < RIDGE_STEPS; step += 1) {
+        if (step % 128 === 0) yield
         const around = step / RIDGE_STEPS * Math.PI * 2
         for (let depth = 0; depth < 3; depth += 1) {
             const k = 3.2 + depth * 1.3
@@ -826,10 +827,11 @@ function Boulders({ quality }) {
     </group>
 }
 
+const planterRocks = ({ size }, index) => piece(`reef-live-rock:${index}`, () => liveRockGeometry(90 + index, size[0], size[2]))
 // The wreck, the arch and the pinnacles out in the blue (ReefDeep.js), in the boulders' stone.
-const deepWreck = () => prebuilt('reef-deep:wreck', wreckGeometry)
+const deepWreck = piece('reef-deep:wreck', wreckGeometry)
 // (On a phone, half the growth on them: at that size it cannot be told.)
-const deepRocks = () => prebuilt('reef-deep:rocks', () => pinnacleGeometry(likelyRoomQuality() === 'high' ? 1 : 0.4))
+const deepRocks = piece('reef-deep:rocks', () => pinnacleGeometry(likelyRoomQuality() === 'high' ? 1 : 0.4))
 // Something still burns in the wreck's cabin and hold: cold green light through the broken planks.
 const WRECK_LIGHTS = [[-5.4, 3.2, 1.2, 5], [0.2, 1.6, 1.8, 6.5], [-7.6, 3.6, 0, 3.4]]
 // The top of the foremast still standing, where her lamp hangs.
@@ -1819,7 +1821,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
     // Obstacles: 0-1 planters, 2 photo, 3 chest, 4 helmet, 5-6 benches, 7-10 the dome's corners.
     // The planters' rock mounds, shared by the rocks and the corals set on them.
     const planters = useMemo(() => theme.obstacles.slice(0, 2).map((obstacle, index) => ({ ...obstacle,
-        geometry: prebuilt(`reef-live-rock:${index}`, () => liveRockGeometry(90 + index, obstacle.size[0], obstacle.size[2])),
+        geometry: planterRocks(obstacle, index)(),
         position: [obstacle.position[0], 0, obstacle.position[2]], scale: [1, 1, 1] })), [theme])
     const lampAngles = useMemo(() => [0.35, 0.95, 2.2, 2.8, 3.6, 4.0, 5.4, 5.85], [])
     return <group>
@@ -1867,16 +1869,12 @@ prebuildWhenIdle([
     () => prebuilt('reef-swimmer:whale', whaleGeometry), () => prebuilt('reef-swimmer:crab', crabGeometry),
     () => prebuilt('reef-seagrass', () => seagrassGeometry(7)), () => prebuilt('reef-seagrass-thin', () => seagrassGeometry(11, 5)),
     ...KELP_HEIGHTS.map((_, index) => () => kelpForest(index)),
-    () => prebuilt('reef-ridges', ridgeTable), () => prebuilt(`reef-seabed:${likelyRoomQuality()}`, () => seabedGeometry(likelyRoomQuality() === 'high' ? 84 : 56)),
+    piece('reef-ridges', ridgeTable), () => prebuilt(`reef-seabed:${likelyRoomQuality()}`, () => seabedGeometry(likelyRoomQuality() === 'high' ? 84 : 56)),
     () => prebuilt('reef-boulder:0', () => boulderGeometry(141)), deepWreck, deepRocks,
     () => prebuilt('reef-boulder:1', () => boulderGeometry(147)),
     () => prebuilt('reef-rubble:0', () => rubbleGardenGeometry(11)),
     () => prebuilt('reef-rubble:1', () => rubbleGardenGeometry(29, '#f0a050', '#a8b4e0')),
-    ...[0, 1].map(index => () => {
-        const theme = museumPhotoTheme('reef')
-        const obstacle = theme?.obstacles[index]
-        if (obstacle) prebuilt(`reef-live-rock:${index}`, () => liveRockGeometry(90 + index, obstacle.size[0], obstacle.size[2]))
-    }),
+    ...(museumPhotoTheme('reef')?.obstacles.slice(0, 2).map(planterRocks) ?? []),
 ])
 // What comes apart from it comes with it (museumPhotoThemeLoader).
 ReefTheme.ahead = () => (museumSeason().festive ? Promise.all([HelmetHat.ahead(), WreckLights.ahead()]) : null)

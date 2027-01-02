@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { allOf } from './roomPrebuild'
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils
 
@@ -189,7 +190,9 @@ const tint = (colours, index, hollow, alpha) => {
 // Which corners of a square grid of heights (2^n + 1 a side) are worth a
 // triangle: fine where the snow turns, wide where it runs level, and no
 // cracks between (right-angled triangles, halved until each is `close`).
-export function drawnFrom(heights, side, close) {
+const MANY = 2048
+export const drawnFrom = (heights, side, close) => allOf(drawnFromInParts(heights, side, close))
+export function* drawnFromInParts(heights, side, close) {
     const max = side - 1
     const smallest = max * max * 2 - 2
     const parents = smallest - max * max
@@ -212,6 +215,7 @@ export function drawnFrom(heights, side, close) {
         let error = Math.max(errors[middle], Math.abs((heights[ay * side + ax] + heights[by * side + bx]) / 2 - heights[middle]))
         if (triangle < parents) error = Math.max(error, errors[((ay + oy) >> 1) * side + ((ax + ox) >> 1)], errors[((by + oy) >> 1) * side + ((bx + ox) >> 1)])
         errors[middle] = error
+        if (triangle % MANY === 0) yield
     }
     const triangles = []
     const halve = (ax, ay, bx, by, cx, cy) => {
@@ -222,7 +226,9 @@ export function drawnFrom(heights, side, close) {
         } else triangles.push([ay * side + ax, by * side + bx, cy * side + cx])
     }
     halve(0, 0, max, max, max, 0)
+    yield
     halve(max, max, 0, 0, 0, max)
+    yield
     return triangles
 }
 
@@ -230,8 +236,10 @@ export function drawnFrom(heights, side, close) {
 // in metres, bare ground at 0. Worked out on a grid of `fine` squares a side
 // (a power of two), and drawn within `close` metres of that.
 // With `cover(x, z)` (0 to 1) it is a carpet of leaves: how thickly they lie,
-// `depth` only how high they are heaped.
-export function snowField({ low: [x0, z0], high: [x1, z1], fine = 128, close = 0.012, base = 0.006, depth, cover = null }) {
+// `depth` only how high they are heaped. (Tens of milliseconds: in parts, for roomPrebuild.)
+export const snowField = options => allOf(snowFieldInParts(options))
+const ROWS = 4
+export function* snowFieldInParts({ low: [x0, z0], high: [x1, z1], fine = 128, close = 0.012, base = 0.006, depth, cover = null }) {
     const side = fine + 1
     const step = Math.max(x1 - x0, z1 - z0) / fine
     const heights = new Float32Array(side * side)
@@ -241,6 +249,7 @@ export function snowField({ low: [x0, z0], high: [x1, z1], fine = 128, close = 0
     const normals = new Float32Array(heights.length * 3)
     const colours = new Uint8ClampedArray(heights.length * 4)
     for (let row = 0; row < side; row += 1) for (let column = 0; column < side; column += 1) {
+        if (!column && row % ROWS === 0) yield
         const at = row * side + column
         const [x, z] = [x0 + column * step, z0 + row * step]
         const inside = x <= x1 + 1e-6 && z <= z1 + 1e-6
@@ -254,6 +263,7 @@ export function snowField({ low: [x0, z0], high: [x1, z1], fine = 128, close = 0
     const height = (row, column) => heights[clamp(row, 0, fine) * side + clamp(column, 0, fine)]
     const way = new THREE.Vector3()
     for (let row = 0; row < side; row += 1) for (let column = 0; column < side; column += 1) {
+        if (!column && row % (ROWS * 4) === 0) yield
         const at = row * side + column
         const round = (height(row - 2, column) + height(row + 2, column) + height(row, column - 2) + height(row, column + 2)) / 4
         if (cover) colours.set([255, 255, 255, shown[at] * 255], at * 4)
@@ -266,7 +276,7 @@ export function snowField({ low: [x0, z0], high: [x1, z1], fine = 128, close = 0
     const order = []
     const index = []
     const deep = []
-    for (const corners of drawnFrom(wanted, side, close)) {
+    for (const corners of yield* drawnFromInParts(wanted, side, close)) {
         if (corners.every(at => shown[at] <= 0)) continue
         const covers = !cover && corners.every(at => colours[at * 4 + 3] === 255)
         for (const at of corners) {
@@ -274,6 +284,7 @@ export function snowField({ low: [x0, z0], high: [x1, z1], fine = 128, close = 0
             ;(covers ? deep : index).push(kept[at])
         }
     }
+    yield
     const pick = (values, size, Type) => {
         const result = new Type(order.length * size)
         order.forEach((at, slot) => { for (let part = 0; part < size; part += 1) result[slot * size + part] = values[at * size + part] })
@@ -297,21 +308,25 @@ export function snowField({ low: [x0, z0], high: [x1, z1], fine = 128, close = 0
 // Snow lying on a shape: a copy of whatever of it faces up, raised by how level
 // it is there and crumbling away where it turns steep. `steep` is the upward
 // lean it starts to stay at and the one it lies full at; `keep` picks the places.
-export function snowOver(geometry, { steep = [0.35, 0.8], thick = 0.06, keep = null } = {}) {
+export const snowOver = (geometry, options) => allOf(snowOverInParts(geometry, options))
+export function* snowOverInParts(geometry, { steep = [0.35, 0.8], thick = 0.06, keep = null } = {}) {
     const [position, normal, index] = [geometry.getAttribute('position'), geometry.getAttribute('normal'), geometry.index]
     // One lean for each point, however many faces with their own meet there: the sheet must not tear.
     const points = new Map()
-    const pointOf = Array.from({ length: position.count }, (_, at) => {
+    const pointOf = []
+    for (let at = 0; at < position.count; at += 1) {
+        if (at % MANY === 0) yield
         const key = `${Math.round(position.getX(at) * 500)},${Math.round(position.getY(at) * 500)},${Math.round(position.getZ(at) * 500)}`
         const point = points.get(key) ?? { at, up: 0, count: 0, slot: -1 }
         point.up += normal.getY(at)
         point.count += 1
         points.set(key, point)
-        return point
-    })
+        pointOf.push(point)
+    }
     const [positions, colours, indices] = [[], [], []]
     const total = index ? index.count : position.count
     for (let face = 0; face < total; face += 3) {
+        if (face % (MANY * 3) === 0) yield
         const corners = [0, 1, 2].map(corner => pointOf[index ? index.getX(face + corner) : face + corner])
         if (corners.every(({ up, count }) => up / count < steep[0])) continue
         if (corners[0] === corners[1] || corners[1] === corners[2] || corners[0] === corners[2]) continue
@@ -336,8 +351,9 @@ export function snowOver(geometry, { steep = [0.35, 0.8], thick = 0.06, keep = n
 }
 
 // One mesh of many snow shapes (and things painted in vertex colours that stand in it).
-export function mergeSnow(parts) {
-    const ready = parts.map(part => {
+export const mergeSnow = parts => allOf(mergeSnowInParts(parts))
+export function* mergeSnowInParts(parts) {
+    for (const part of parts) {
         const { count } = part.getAttribute('position')
         if (!part.index) part.setIndex(Array.from({ length: count }, (_, index) => index))
         if (!part.getAttribute('normal')) part.computeVertexNormals()
@@ -348,18 +364,20 @@ export function mergeSnow(parts) {
             if (painted) for (let index = 0; index < count; index += 1) for (let channel = 0; channel < 3; channel += 1) colours[index * 4 + channel] = clamp(painted.getComponent(index, channel), 0, 1) * 255
             part.setAttribute('color', new THREE.BufferAttribute(colours, 4, true))
         }
-        return part
-    })
-    const merged = mergeGeometries(ready)
-    ready.forEach(part => part.dispose())
+        yield
+    }
+    const merged = mergeGeometries(parts)
+    parts.forEach(part => part.dispose())
     return merged
 }
 
 // Snow lying where it settled. Each drift is a mound with soft shoulders and an
 // uneven crest, thin or gone where the wind has scoured it: one mesh for all.
 // `grain` is how far apart its points are, in metres.
-export function snowGeometry(drifts) {
-    return mergeSnow(drifts.map(({ position: [x, y, z], turn = 0, scale: [w, h, d], pool = false, grain = 0.28 }, number) => {
+export const snowGeometry = drifts => allOf(snowGeometryInParts(drifts))
+export function* snowGeometryInParts(drifts) {
+    const made = []
+    for (const [number, { position: [x, y, z], turn = 0, scale: [w, h, d], pool = false, grain = 0.28 }] of drifts.entries()) {
         const columns = Math.min(90, Math.max(7, Math.round(w / grain)))
         const rows = Math.min(90, Math.max(7, Math.round(d / grain)))
         const geometry = new THREE.PlaneGeometry(1, 1, columns, rows).rotateX(-Math.PI / 2)
@@ -388,6 +406,8 @@ export function snowGeometry(drifts) {
         }
         geometry.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(colours.buffer), 4, true))
         geometry.computeVertexNormals()
-        return geometry.rotateY(turn).translate(x, y, z)
-    }))
+        made.push(geometry.rotateY(turn).translate(x, y, z))
+        yield
+    }
+    return yield* mergeSnowInParts(made)
 }

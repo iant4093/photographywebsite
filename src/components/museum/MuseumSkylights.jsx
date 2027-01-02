@@ -1,6 +1,5 @@
 import { earlyEffect } from './museumOneEffect'
 import { useEffect, useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_SKYLIGHT, museumRoomSkylightShafts, museumRoomSkylights } from '../../utils/museumSkylights'
 import { createMuseumSkylightGeometry, createMuseumSkylightShaftGeometry } from '../../utils/museumSkylightGeometry'
@@ -8,6 +7,7 @@ import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_STATE, MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { MUSEUM_SKYLIGHT_GLASS_FRAGMENT, MUSEUM_SKYLIGHT_GLASS_VERTEX } from './museumSkylightGlass'
 import { museumFinish } from '../../utils/museumGalleryFinish'
+import { useWorldFrame } from './useWorldFrame'
 
 // The lantern's painted frame (shader detail only).
 const SKYLIGHT_FRAME_FINISH = museumFinish('plaster')
@@ -192,7 +192,7 @@ const GLASS_UNIFORMS = {
 // One material of each kind serves every room (one program each).
 const GLASS_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     uniforms: GLASS_UNIFORMS, vertexShader: MUSEUM_SKYLIGHT_GLASS_VERTEX, fragmentShader: MUSEUM_SKYLIGHT_GLASS_FRAGMENT,
-}))
+}), 'mesh', { unseen: true })
 const SHAFT_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     uniforms: SHAFT_UNIFORMS, vertexShader: SHAFT_VERTEX, fragmentShader: SHAFT_FRAGMENT,
     side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -210,7 +210,7 @@ export default function MuseumSkylights({ room }) {
     }, [geometry, shafts])
     // A gust rattles the glass and its frame in the opening by a few millimetres.
     const glazing = useRef(null)
-    useFrame(() => {
+    useWorldFrame(() => {
         const group = glazing.current
         if (!group || (!group.position.lengthSq() && !MUSEUM_SKY_STATE.shake.lengthSq())) return
         group.position.copy(MUSEUM_SKY_STATE.shake)

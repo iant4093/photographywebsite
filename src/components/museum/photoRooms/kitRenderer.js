@@ -4,16 +4,16 @@
 // gets real relief maps rather than the flat fallback. Kept tiny and apart
 // from the kit so the gallery does not load the kit to set it.
 let renderer = null
-const waiting = new Set()
+const wanting = new Set()
 
+// (Every renderer, not only the first: a gallery that was left and entered again, or
+// whose graphics side was lost, has another. None: the gallery was left.)
 export function setMuseumKitRenderer(next) {
     renderer = next
-    if (!next) return
-    for (const callback of waiting) callback(next)
-    waiting.clear()
+    for (const callback of wanting) callback(next)
 }
 
 export function onMuseumKitRenderer(callback) {
+    wanting.add(callback)
     if (renderer) callback(renderer)
-    else waiting.add(callback)
 }

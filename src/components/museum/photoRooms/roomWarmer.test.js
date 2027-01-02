@@ -2,9 +2,9 @@ import * as THREE from 'three'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoomWarmer, dearestFirst, loadOf, shapesToSend } from './roomWarmer'
 
-const warm = vi.hoisted(() => ({ steps: 0, needed: 2 }))
+const warm = vi.hoisted(() => ({ steps: 0, needed: 2, left: null }))
 vi.mock('../museumCompileSlices', () => ({ museumWarmDraw: () => {
-    const step = (gl, { light }) => { warm.steps += 1; warm.light = light; step.fresh = step.drew = light ? 0 : 1; return !light && warm.steps >= warm.needed }
+    const step = (gl, { light, except }) => { warm.steps += 1; warm.light = light; warm.left = except; step.fresh = step.drew = light ? 0 : 1; return !light && warm.steps >= warm.needed }
     step.cancel = () => {}
     return step
 } }))
@@ -68,13 +68,43 @@ describe('getting a room ready', () => {
         const warmer = createRoomWarmer(renderer(), room([]), null, { pace })
         const flying = { line: 1, light: true }
         // (The shadow map first.)
-        expect([warmer.step(flying), warmer.making(), warmer.busy()]).toEqual([false, false, true])
+        expect([warmer.step(flying), warmer.making(), warmer.through()]).toEqual([false, false, false])
         pace.owed = 0
-        expect([warmer.step(flying), warm.light, warmer.making(), warmer.busy()]).toEqual([false, true, false, true])
+        expect([warmer.step(flying), warm.light, warmer.making(), warmer.through()]).toEqual([false, true, false, true])
         expect(warmer.step({ line: 1 })).toBe(true)
-        expect([warm.light, warmer.making(), warmer.busy()]).toEqual([false, true, true])
+        expect([warm.light, warmer.making(), warmer.through()]).toEqual([false, true, false])
         pace.owed = 0
-        expect([warmer.making(), warmer.busy()]).toEqual([false, false])
+        expect([warmer.making(), warmer.through()]).toEqual([false, true])
+    })
+    it('takes as many steps as come to something for whoever waits, and no more once the graphics side has its hands full', () => {
+        const pace = { ...steady(), owed: 0, behind: (line = 1) => pace.owed >= line, mark: () => { pace.owed += 1 } }
+        warm.needed = 5
+        const warmer = createRoomWarmer(renderer(), room([]), null, { pace })
+        const waiting = { line: 2, hurried: true }
+        expect([warmer.steps(waiting, 1000), warm.steps]).toEqual([false, 1])
+        pace.owed = 0
+        expect([warmer.steps(waiting, 1000), warm.steps]).toEqual([false, 3])
+        pace.owed = 0
+        expect([warmer.steps(waiting, 1000), warm.steps]).toEqual([true, 5])
+        warm.needed = 2
+    })
+    it('goes on with what takes no shadow while the shadow map waits for its shaders', () => {
+        const answers = [false, null, null, true]
+        const shadows = vi.fn(() => answers.shift())
+        const scene = new THREE.Scene()
+        const [crate, sky] = [Object.assign(new THREE.Mesh(), { receiveShadow: true }), new THREE.Mesh()]
+        scene.add(crate, sky)
+        const warmer = createRoomWarmer(renderer(), scene, null, { pace: steady(), shadows })
+        const waiting = { line: 2, hurried: true }
+        warm.needed = 3
+        expect([warmer.step(waiting), warm.steps]).toEqual([false, 0])
+        expect([warmer.step(waiting), warm.steps, warm.left(crate), warm.left(sky)]).toEqual([false, 1, true, false])
+        // (Nobody waits: it does, too.)
+        expect([warmer.step({ line: 1 }), warm.steps]).toEqual([false, 1])
+        expect([warmer.step(waiting), warm.steps]).toEqual([false, 1])
+        expect([warmer.step(waiting), warmer.step(waiting), warm.left]).toEqual([false, true, null])
+        expect(shadows).toHaveBeenCalledWith({ hurried: true })
+        warm.needed = 2
     })
     it('draws the dearest shaders first, and leaves nothing out', () => {
         const scene = new THREE.Scene()

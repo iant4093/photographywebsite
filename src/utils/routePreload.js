@@ -24,11 +24,20 @@ export function warmDirectGallery(pathname) {
 }
 
 // (What one of these cannot get, whoever needs it asks for again.)
-export const loadGalleryCode = () => Promise.allSettled([
-    import('../pages/ImmersiveGalleryDesktop'),
-    import('../components/museum/MuseumAlbumWing'),
-    import('../components/museum/MuseumDressing.jsx'),
-])
+export const loadGalleryCode = () => {
+    // Its shaders are what takes longest: they are asked for as soon as what
+    // writes them is here, beside the reading of all the rest.
+    const kindling = import('../components/museum/museumKindling')
+    void kindling.then(({ kindleMuseumAhead }) => kindleMuseumAhead()).catch(() => {})
+    const code = Promise.allSettled([
+        import('../pages/ImmersiveGalleryDesktop'),
+        import('../components/museum/MuseumAlbumWing'),
+        import('../components/museum/MuseumDressing.jsx'),
+    ])
+    // (It waits for the gallery's own lights, also where its code never came.)
+    void Promise.all([kindling, code]).then(([{ kindleMuseumEffects }]) => kindleMuseumEffects()).catch(() => {})
+    return code
+}
 
 export function preloadAlbumRoute(album) {
     return album?.type === 'video' ? loadVideoGalleryRoute() : loadAlbumGalleryRoute()

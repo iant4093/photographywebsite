@@ -2,7 +2,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { prebuilt, prebuildWhenIdle, likelyRoomQuality } from './roomPrebuild'
+import { piece, prebuilt, prebuildWhenIdle, likelyRoomQuality } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { boughTexture, firGeometry, leafyGeometry } from './treeCards'
@@ -620,7 +620,7 @@ function ringTrees(quality) {
     return result
 }
 
-function buildForest(trees, theme, quality) {
+function* buildForest(trees, theme, quality) {
     const random = seeded(301)
     const wood = []
     const cards = []
@@ -689,15 +689,18 @@ function buildForest(trees, theme, quality) {
         }
     }
     // The oaks round the clearing (their trunks are the room's obstacles).
-    trees.forEach(({ position: [x, , z] }, index) => {
+    for (const [index, { position: [x, , z] }] of trees.entries()) {
+        yield
         asset(`oak-${index}`)
         tree(x, z, { height: 9.5 + random() * 4, radius: 0.5 + random() * 0.16, ivy: index % 3 !== 1, wears: crownFor(index), limbs: high ? 6 : 5, twigs: high ? 3 : 2 })
-    })
+    }
     // A second ring of trees deeper in, darker in their own shade.
-    ringTrees(quality).forEach(([x, z], index) => {
+    for (const [index, [x, z]] of ringTrees(quality).entries()) {
+        if (index % 4 === 0) yield
         asset(`ring-${index}`)
         tree(x, z, { height: 11 + random() * 6, radius: 0.45 + random() * 0.2, dark: 0.5, limbs: 4, twigs: 1, spread: 1.15, segments: 8, wears: crownFor(index * 7 + 2) })
-    })
+    }
+    yield
     // Undergrowth along the forest edge: hazel and bramble, each a few masses of leaf of one kind.
     let bushes = 0
     const bush = (x, z, size, hue) => {
@@ -718,8 +721,13 @@ function buildForest(trees, theme, quality) {
         bush(x, z, 0.9 + random() * 0.6, (random() - 0.5) * 0.07)
     }
     for (let index = 0; index < (high ? 16 : 8); index += 1) bush((random() - 0.5) * 22, -36 - random() * 4, 1 + random() * 0.6, (random() - 0.5) * 0.07)
+    yield
     return { wood, cards }
 }
+
+const treesOf = (theme, quality) => piece(`forest-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality))
+const rocksOf = theme => piece(`forest-rocks:${theme.id}`, () => buildRocks(theme))
+const groundOf = theme => piece(`forest-ground:${theme.id}`, () => buildGround(theme))
 
 // A cap over the open top (or end) ring of a tube: a fan from its centre,
 // UVs laid out flat for the rings of the cut face.
@@ -815,15 +823,16 @@ const isLog = obstacle => obstacle.size[0] >= 4 && obstacle.size[0] < 6 && obsta
 // Shelf fungi on a log's flank.
 const fungus = () => new THREE.SphereGeometry(1, 12, 4, 0, Math.PI, 0, Math.PI / 2)
 
-function buildTrees(theme, quality) {
+function* buildTrees(theme, quality) {
     {
         const trees = theme.obstacles.filter(obstacle => obstacle.size[0] === 1.1)
-        const { wood, cards: leafCards } = buildForest(trees, theme, quality)
+        const { wood, cards: leafCards } = yield* buildForest(trees, theme, quality)
         const random = seeded(404)
         const capParts = []
         const mossBack = (color, point, normal) => color.lerp(MOSS, THREE.MathUtils.clamp(normal.y * 1.15 + 0.1 + 0.25 * Math.sin(point.x * 4 + point.z * 3) * Math.sin(point.x * 1.3), 0, 0.9))
         // Fallen logs (obstacles at least 4 m long and under a metre deep).
-        theme.obstacles.filter(isLog).forEach(({ position: [x, , z], size: [length], rotationY }, number) => {
+        for (const [number, { position: [x, , z], size: [length], rotationY }] of theme.obstacles.filter(isLog).entries()) {
+            yield
             asset(`log-${number}`)
             const radius = 0.34 + random() * 0.06
             const where = compose([x, radius * 0.8, z], [0, rotationY, 0])
@@ -850,7 +859,8 @@ function buildTrees(theme, quality) {
                 wood.push(part(fungus(), where.clone().multiply(compose([along, Math.cos(a) * radius * 0.96, Math.sin(a) * radius * 0.96], [0, 0, 0], [s, s * 0.3, s * 0.8])),
                     pick(random, ['#e8d4a8', '#d8a860', '#f0e4c8'])))
             }
-        })
+        }
+        yield
         // A cut stump, mossy, with rings on top (the 1 m obstacle).
         for (const { position: [x, , z] } of theme.obstacles.filter(obstacle => obstacle.size[0] === 1 && obstacle.size[2] === 1)) {
             asset('stump')
@@ -869,13 +879,14 @@ function buildTrees(theme, quality) {
                 compose([x, 0.05, z], [0, random() * 6, 0])))
             wood.push(part(round, compose([x, 0.05, z], [0, random() * 6, 0]), '#cfbfa8', mossy(0.25, 0)))
         })
+        yield
         return { trunks: merge(wood), cards: leafCards, caps: merge(capParts) }
     }
 }
 
 const crownBall = () => SEASON.snow ? prebuilt('forest-leaf-ball-snow', () => snowLaden(leafBall(9))) : prebuilt('forest-leaf-ball', () => leafBall(9))
 function Forest({ theme, quality }) {
-    const { trunks, cards, caps } = useMemo(() => prebuilt(`forest-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality)), [theme, quality])
+    const { trunks, cards, caps } = useMemo(() => treesOf(theme, quality)(), [theme, quality])
     const ball = useMemo(() => crownBall(), [])
     return <group name="woods">
         <mesh geometry={trunks} material={MATERIALS.bark} />
@@ -1126,7 +1137,7 @@ function ledges(point, normal, position, index) {
 
 // Mossy boulders: the room's rock obstacles, each a cluster, plus stones
 // along the stream banks. One merged mesh, moss painted on the tops.
-function buildRocks(theme) {
+function* buildRocks(theme) {
     {
         // Moss on the tops; on the big boulders, crusts of pale lichen on the
         // bare stone and dark fissures (cut in by `split`, below).
@@ -1140,18 +1151,22 @@ function buildRocks(theme) {
             color.lerp(lichen > 0 ? LICHEN : LICHEN_GOLD, THREE.MathUtils.smoothstep(Math.abs(lichen), 0.22, 0.42) * 0.7 * (1 - moss * 0.8))
             color.multiplyScalar(1 - 0.62 * fissure(local.copy(point).applyMatrix4(inverse)))
         }
-        return merge(rockLayout(theme).map(({ label, seed, detail, at, turn, scale }) => {
+        const rocks = []
+        for (const { label, seed, detail, at, turn, scale } of rockLayout(theme)) {
+            yield
             asset(label)
             const boulder = detail > 3
             const matrix = compose(at, [0, turn, 0], scale)
-            return part(craggy(rockGeometry(seed, 1, detail), seed, boulder ? 0.05 : 0.07, boulder ? ledges : null), matrix,
-                label.startsWith('bank') ? '#c8c4b8' : '#d8d4c8', mossTop(boulder && matrix.clone().invert()))
-        }))
+            rocks.push(part(craggy(rockGeometry(seed, 1, detail), seed, boulder ? 0.05 : 0.07, boulder ? ledges : null), matrix,
+                label.startsWith('bank') ? '#c8c4b8' : '#d8d4c8', mossTop(boulder && matrix.clone().invert())))
+        }
+        yield
+        return merge(rocks)
     }
 }
 
 function Rocks({ theme }) {
-    const geometry = useMemo(() => prebuilt(`forest-rocks:${theme.id}`, () => buildRocks(theme)), [theme])
+    const geometry = useMemo(() => rocksOf(theme)(), [theme])
     return <mesh name="rocks" geometry={geometry} material={MATERIALS.rock} />
 }
 
@@ -1518,7 +1533,7 @@ function Butterflies({ theme, quality }) {
 // The forest floor: fine squares over the glade, wide ones out to the trees.
 // Its paint is worked out once: moss and young grass in the open, brown leaf
 // mould under the oaks, and soft shade gathered round everything that stands.
-function buildGround(theme) {
+function* buildGround(theme) {
     const lines = (from, to, step, far) => {
         const list = [-far, -60]
         for (let at = from; at <= to + 1e-6; at += step) list.push(at)
@@ -1535,7 +1550,8 @@ function buildGround(theme) {
     const uvs = []
     const colours = []
     const indices = []
-    zs.forEach(z => xs.forEach(x => {
+    for (const [row, z] of zs.entries()) for (const [column, x] of xs.entries()) {
+        if (!column && row % 4 === 0) yield
         positions.push(x, 0, z)
         uvs.push(x / 200 + 0.5, (z + 119) / 200)
         let shade = 1
@@ -1549,7 +1565,8 @@ function buildGround(theme) {
         const open = THREE.MathUtils.clamp(0.25 + 0.9 * lush(x, z) - under * 0.75, 0, 1)
         colour.copy(mould).lerp(moss, open).multiplyScalar(shade * (1.02 + 0.12 * Math.sin(x * 1.7 + z * 0.9) * Math.sin(z * 1.3 - x * 0.6)))
         colours.push(colour.r, colour.g, colour.b)
-    }))
+    }
+    yield
     for (let row = 0; row < zs.length - 1; row += 1) for (let column = 0; column < xs.length - 1; column += 1) {
         const a = row * xs.length + column
         indices.push(a, a + xs.length, a + 1, a + 1, a + xs.length, a + xs.length + 1)
@@ -1681,8 +1698,8 @@ const snowLayout = (theme, quality) => ({
     bench: theme.obstacles.find(({ size }) => size[0] === 0.7 && size[2] === 1.9), post: theme.obstacles.find(({ size }) => size[0] === 0.4 && size[2] === 0.4),
     stump: theme.obstacles.find(({ size }) => size[0] === 1 && size[2] === 1), house: birdhouseAt(theme.obstacles.find(({ size }) => size[0] === 0.7 && size[2] === 1.9)),
     pathX, pathWidth, streamX: -15.2,
-    rocks: () => prebuilt(`forest-rocks:${theme.id}`, () => buildRocks(theme)),
-    wood: () => prebuilt(`forest-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality)).trunks,
+    rocks: rocksOf(theme),
+    wood: () => treesOf(theme, quality)().trunks,
     shakes: screen => shrineGeometry(screen).shakes,
 })
 // (Phones draw no shade under the trees: open snow would wash out.)
@@ -1715,7 +1732,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
     const bench = theme.obstacles.find(obstacle => obstacle.size[0] === 0.7 && obstacle.size[2] === 1.9)
     const post = theme.obstacles.find(obstacle => obstacle.size[0] === 0.4 && obstacle.size[2] === 0.4)
     const stump = theme.obstacles.find(obstacle => obstacle.size[0] === 1 && obstacle.size[2] === 1)
-    const land = useMemo(() => prebuilt(`forest-ground:${theme.id}`, () => buildGround(theme)), [theme])
+    const land = useMemo(() => groundOf(theme)(), [theme])
     const ground = useMemo(() => new THREE.MeshStandardMaterial({ map: floorTexture(), vertexColors: true, ...reliefMaps(floorTexture(), { strength: 1.6, roughness: 0.99 }) }), [])
     const shafts = quality === 'high' ? SHAFTS : SHAFTS.slice(0, 2)
     return <group name="forest-theme">
@@ -1767,16 +1784,15 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
     </group>
 }
 
+const GLADE = museumPhotoTheme('forest')
 prebuildWhenIdle([
     floorTexture, pathTexture, barkTexture, meadowTexture, fernTexture, deepWoodShapes, () => crownTexture(), () => boughTexture(SEASON.snow),
     leafPicture, grassPicture, crownBall, logEndTexture, () => (SEASON.snow ? paleTexture('forest-fern', fernTexture()) : fernTexture()),
-    () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-ground:${theme.id}`, () => buildGround(theme)) },
     () => treelineTexture(...TREELINES.near),
     () => treelineTexture(...TREELINES.far),
     () => { const theme = museumPhotoTheme('forest'); if (theme) buildGrassOnce(theme) },
-    () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-trees:${theme.id}:${likelyRoomQuality()}`, () => buildTrees(theme, likelyRoomQuality())) },
-    () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-rocks:${theme.id}`, () => buildRocks(theme)) },
-    ...['field', 'solid', 'framed', 'prints', ...(SEASON.festive ? ['fir', 'lights'] : [])].map(piece => () => { const theme = museumPhotoTheme('forest'); if (theme && SEASON.snow) winterOf(theme, likelyRoomQuality())[piece]() }),
+    ...(GLADE ? [groundOf(GLADE), treesOf(GLADE, likelyRoomQuality()), rocksOf(GLADE)] : []),
+    ...(GLADE && SEASON.snow ? [winterOf(GLADE, likelyRoomQuality())].flatMap(({ field, solid, framed, prints, fir, lights }) => [field, solid, framed, prints, ...(SEASON.festive ? [fir, lights] : [])]) : []),
 ])
 
 function buildGrassOnce(theme) {

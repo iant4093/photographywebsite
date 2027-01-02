@@ -71,6 +71,27 @@ describe('shader families', () => {
         expect(filmMaterial('tube', {}).fragmentShader).not.toContain(`look${glows}Seen()`)
     })
 
+    it('has the corners of every shape it draws in one way carry the same, and leaves what they say alone', () => {
+        const points = (look, more) => {
+            const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 1], 3))
+            for (const [name, size] of Object.entries(more)) geometry.setAttribute(name, new THREE.Float32BufferAttribute(Array(2 * size).fill(7), size))
+            return new THREE.Points(geometry, pointMaterial(look, {}))
+        }
+        const [halos, snow, festive] = [points('halos', { color: 3 }), points('bough', { seed: 4 }), points('festive', { color: 3, bulb: 4 })]
+        const plate = new THREE.Mesh(new THREE.PlaneGeometry(), filmMaterial('picture', {}))
+        trimFamilies(new THREE.Group().add(halos, snow, festive, plate))()
+        const carried = ({ geometry }) => Object.entries(geometry.attributes).map(([name, { itemSize, count }]) => `${name}${itemSize}x${count}`).sort()
+        expect(carried(halos)).toEqual(['bulb4x2', 'color3x2', 'position3x2', 'seed4x2'])
+        expect([carried(snow), carried(festive)]).toEqual([carried(halos), carried(halos)])
+        expect([...halos.geometry.getAttribute('color').array, ...halos.geometry.getAttribute('seed').array]).toEqual([7, 7, 7, 7, 7, 7, 0, 0, 0, 0, 0, 0, 0, 0])
+        expect(carried(plate)).toEqual(['normal3x4', 'position3x4', 'uv2x4'])
+        // One that says less of the same is made as wide: the fourth number was 1 before.
+        const [wire, lamp] = [points('strand', { color: 4, swing: 4, hang: 3 }), points('halos', { color: 3 })]
+        trimFamilies(new THREE.Group().add(wire, lamp))()
+        expect([...lamp.geometry.getAttribute('color').array]).toEqual([7, 7, 7, 1, 7, 7, 7, 1])
+        expect(carried(lamp)).toEqual(carried(wire))
+    })
+
     it('always says which picture it looks at', () => {
         // Left out, the shader reads whatever was used last: with a shadow map there the draw is refused.
         for (const family of [FILM_LOOKS, STAIN_LOOKS]) {

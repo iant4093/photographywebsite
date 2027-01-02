@@ -17,6 +17,15 @@
   outline: none;
 }
 
+/* (Of a layer of its own, as the prompts are: .museum-prompt-ahead.) */
+.museum-map--ahead {
+  z-index: 1;
+  /* (Large, and paler than the hall: no shade of it may be seen to come and go.) */
+  opacity: 0.005;
+  will-change: opacity;
+  pointer-events: none;
+}
+
 .museum-map:focus-visible {
   border-color: #d5ad89;
 }

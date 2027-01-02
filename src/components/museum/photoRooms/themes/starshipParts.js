@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { assemble, C, cylinder, rounded, rounded as roundedBox, unitCylinder } from './auroraStarshipParts'
+import { assemble, assembleInParts, C, cylinder, rounded, rounded as roundedBox, unitCylinder } from './auroraStarshipParts'
 import { bothSides } from './roomPaint'
 
 // Geometry for the Observation Deck's furniture (StarshipTheme.jsx): crew
@@ -34,7 +34,7 @@ export function consoleBody() {
 
 // Bezels round the two screens, knobs, toggles and a trackball on the desk,
 // the holo emitter along the housing's top, and a cable loom to the deck.
-export function consoleFittings() {
+export function* consoleFittings() {
     const faceAngle = 0.22
     const dark = '#1a1e24'
     const steel = '#5c6570'
@@ -77,7 +77,7 @@ export function consoleFittings() {
     parts.push([rounded(2.4, 0.05, 0.12, 0.015, 2), { p: [0, 1.885, -0.8], c: '#2a3038' }])
     // Cable loom from the console's back down into a deck trunk.
     parts.push([rounded(0.5, 0.06, 0.24, 0.02, 1), { p: [1.4, 0.03, CONSOLE.back - 0.1], c: '#2a2f36' }])
-    return assemble(parts)
+    return yield* assembleInParts(parts)
 }
 
 // ------------------------------------------------------------------ chairs
@@ -96,7 +96,7 @@ const cup = (geometry, k) => {
 // carrying a small control pad.
 // `far`: one bevel step fewer on every rounded part, for chairs seen from
 // more than a few metres away (the same shape to within a pixel).
-export function chairGeometries(far = false) {
+export function* chairGeometries(far = false) {
     const rounded = (w, h, d, r, segments) => roundedBox(w, h, d, r, far ? Math.max(1, segments - 1) : segments)
     const frame = []
     const dark = '#1b1f25'
@@ -158,14 +158,14 @@ export function chairGeometries(far = false) {
         [rounded(0.09, 0.03, 0.26, 0.012, 2), { p: [-0.27, 0.74, 0.03], c: side }],
         [rounded(0.09, 0.03, 0.15, 0.012, 2), { p: [0.27, 0.74, 0.085], c: side }],
     ]
-    return { frame: assemble(frame), cushion: assemble(cushion) }
+    return { frame: yield* assembleInParts(frame), cushion: yield* assembleInParts(cushion) }
 }
 
 // ------------------------------------------------------------------ cargo
 
 // A unit cargo crate: a panelled body with edge rails, corner caps, side
 // handles and two latches. Instance colours tint it.
-export function crateGeometry() {
+export function* crateGeometry() {
     const rail = '#6a6e74'
     const parts = [[rounded(0.94, 0.94, 0.94, 0.02, 1), { c: '#ffffff' }]]
     for (const a of [-0.47, 0.47]) for (const b of [-0.47, 0.47]) {
@@ -181,7 +181,7 @@ export function crateGeometry() {
         for (const dz of [-0.12, 0.12]) parts.push([rounded(0.04, 0.035, 0.04, 0.01, 1), { p: [side * 0.485, 0.28, dz], c: '#2a2c30' }])
     }
     for (const dx of [-0.25, 0.25]) parts.push([rounded(0.07, 0.1, 0.03, 0.01, 1), { p: [dx, 0.4, 0.48], c: '#c8a23a' }])
-    return assemble(parts)
+    return yield* assembleInParts(parts)
 }
 
 // Labels on the crate's front and both sides.
@@ -206,7 +206,7 @@ export function crateLabels() {
 // top, a door standing proud with a pressed panel, louvres top and bottom,
 // a recessed latch, a nameplate holder, hinges and a padlock hasp. White in
 // the vertex colours lets the painted-steel texture and instance tint show.
-export function lockerGeometry() {
+export function* lockerGeometry() {
     const [paint, door, dark, steel] = ['#d8dee6', '#e8edf3', '#2a2f36', '#9aa3ad']
     const parts = [[rounded(0.58, 2.04, 0.5, 0.02, 1), { p: [0, 0.04, 0], c: paint }],
         [rounded(0.56, 0.08, 0.46, 0.01, 1), { p: [0, -1.06, 0.01], c: dark }],
@@ -222,12 +222,12 @@ export function lockerGeometry() {
     // Nameplate holder (its label is drawn separately) and three hinges.
     parts.push([rounded(0.24, 0.08, 0.008, 0.003, 1), { p: [0, 0.55, -0.272], c: steel }])
     for (const y of [-0.7, 0.06, 0.82]) parts.push([cylinder(0.012, 0.012, 0.1, 8), { p: [-0.255, y, -0.27], c: steel }])
-    return assemble(parts)
+    return yield* assembleInParts(parts)
 }
 
 // A bench before the lockers, a unit long, its seat 0.45 up: two steel
 // trestles and a padded top (the flight helmet on it is helmetGeometry).
-export function benchGeometry(length = 1.6) {
+export function* benchGeometry(length = 1.6) {
     const steel = '#5a636e'
     const parts = [[rounded(length, 0.07, 0.36, 0.03, 2), { p: [0, 0.415, 0], c: '#30363f' }],
         [rounded(length - 0.04, 0.02, 0.32, 0.008, 1), { p: [0, 0.372, 0], c: steel }]]
@@ -236,7 +236,7 @@ export function benchGeometry(length = 1.6) {
         parts.push([rounded(0.05, 0.04, 0.34, 0.012, 1), { p: [x, 0.02, 0], c: '#2a2f36' }])
         parts.push([rounded(0.03, 0.03, 0.26, 0.008, 1), { p: [x, 0.16, 0], c: steel }])
     }
-    return assemble(parts)
+    return yield* assembleInParts(parts)
 }
 
 // A flight helmet sitting on its neck ring, facing -z: the shell (painted by
@@ -260,7 +260,7 @@ export function helmetGeometry() {
 // soil dressed with pebbles, and three plants: a clump of sword leaves,
 // broad paddle leaves on arching stalks, and a trailing vine spilling over
 // the rim; a grow lamp on a gooseneck hangs over it (`lamp` is its face).
-export function planterGeometry(seed = 3) {
+export function* planterGeometry(seed = 3) {
     let s = seed
     const random = () => ((s = (s * 16807) % 2147483647) / 2147483647)
     const profile = [[0, 0.03], [0.2, 0.03], [0.23, 0.05], [0.27, 0.45], [0.29, 0.47], [0.3, 0.5], [0.285, 0.52], [0.265, 0.5], [0.262, 0.48], [0, 0.48]]
@@ -352,13 +352,13 @@ export function planterGeometry(seed = 3) {
             leaves.push([blade, { p: [point.x + cx * 0.01, point.y, point.z + cz * 0.01], c: k % 3 ? '#2f6230' : '#4a8238' }])
         }
     }
-    return { pot: assemble(pot), leaves: bothSides(assemble(leaves)), lamp: new THREE.PlaneGeometry(0.34, 0.09).rotateX(Math.PI / 2).translate(0, 1.6, 0) }
+    return { pot: yield* assembleInParts(pot), leaves: bothSides(yield* assembleInParts(leaves)), lamp: new THREE.PlaneGeometry(0.34, 0.09).rotateX(Math.PI / 2).translate(0, 1.6, 0) }
 }
 
 // A rolling tool chest: a safety-orange cabinet of drawers on casters with a
 // lidded top, chrome pulls, a side bar; a mug, a spanner and a datapad on
 // top. `screen` is the datapad's display.
-export function toolChestGeometry() {
+export function* toolChestGeometry() {
     const [paint, dark, chrome] = ['#c2561e', '#22262c', '#b8c0c8']
     const parts = [[rounded(0.46, 0.78, 0.62, 0.02, 2), { p: [0, 0.5, 0], c: paint }],
         [rounded(0.48, 0.05, 0.64, 0.015, 1), { p: [0, 0.915, 0], c: dark }]]
@@ -380,7 +380,7 @@ export function toolChestGeometry() {
     parts.push([rounded(0.035, 0.012, 0.26, 0.005, 1), { p: [-0.05, 0.946, 0.12], r: [0, 0.4, 0], c: chrome }])
     parts.push([rounded(0.2, 0.014, 0.28, 0.012, 2), { p: [0.02, 0.947, -0.02], r: [0, -0.2, 0], c: dark }])
     const screen = new THREE.PlaneGeometry(0.17, 0.24).rotateX(-Math.PI / 2).rotateY(-0.2).translate(0.02, 0.955, -0.02)
-    return { body: assemble(parts), screen }
+    return { body: yield* assembleInParts(parts), screen }
 }
 
 // A wall cabinet for an extinguisher (door toward -x local, glazed), on
@@ -422,7 +422,7 @@ export function holotablePedestal() {
 // in a little): a cap over each corner; on the faces by turns a cooling
 // grille, a pair of inspection doors, and a bank of coupled power lines; a
 // foot rail all round. `lamps` are its tell-tales.
-export function holotableFittings() {
+export function* holotableFittings() {
     const parts = []
     const lamps = []
     const [dark, mid, pale, steel] = ['#161a20', '#39424e', '#76818e', '#9aa4b0']
@@ -459,7 +459,7 @@ export function holotableFittings() {
         parts.push([unitCylinder(0.024, 8), { from: [Math.sin(turn - Math.PI / 6) * 1.94, 0.17, Math.cos(turn - Math.PI / 6) * 1.94].map((v, k) => (k === 1 ? v : v * 0.985)), to: [Math.sin(corner) * 1.91, 0.17, Math.cos(corner) * 1.91], c: steel }])
         for (const x of [-0.5, 0.5]) lamps.push(new THREE.BoxGeometry(0.05, 0.014, 0.014).rotateY(turn).translate(...at(x, 0.695, 0.016)))
     }
-    return { fittings: assemble(parts), lamps: mergeGeometries(lamps) }
+    return { fittings: yield* assembleInParts(parts), lamps: mergeGeometries(lamps) }
 }
 
 // The photo's emitter base: a console-like plinth the width of the screen.

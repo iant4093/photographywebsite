@@ -1,10 +1,10 @@
 import * as THREE from 'three'
 import { firGeometry } from './treeCards'
-import { prebuilt } from './roomPrebuild'
+import { piece, prebuilt } from './roomPrebuild'
 import { SEASON } from './forestSeasons'
-import { groundNoise, mergeSnow, snowField, snowGeometry, snowOver } from './snowDrifts'
+import { groundNoise, mergeSnowInParts, snowFieldInParts, snowGeometry, snowGeometryInParts, snowOverInParts } from './snowDrifts'
 import { trackedSnow, walked } from './winterTracks'
-import { atYearsEnd, BULBS, winterTree, present, snowman, strungLights, woundLights, wreath } from './winterFestive'
+import { atYearsEnd, BULBS, oneByOne, winterTree, present, snowman, strungLights, woundLights, wreath } from './winterFestive'
 
 // Winter in the glade: snow over the whole clearing, thin and leafy under the
 // oaks and trodden along the path, banked against every trunk, lying on the
@@ -49,9 +49,9 @@ function depthOver({ trunks, ring, logs, pathX, pathWidth, streamX }) {
 // The shrine is built to its photograph, whatever the shape of it, so what
 // lies and hangs on it is worked out from that frame ({ position, width, height }).
 const shrineOf = ({ position: [x, y, z], width, height }) => ({ x, z, post: width / 2 + 0.5, beam: y + height / 2 + 0.55, middle: y + height * 0.2 })
-function buildFramed(screen, shakes) {
+function* buildFramed(screen, shakes) {
     const { x, z, post, middle } = shrineOf(screen)
-    return mergeSnow([snowOver(shakes.clone().translate(x, 0, z), { thick: 0.15, steep: [0.3, 0.6] }),
+    return yield* mergeSnowInParts([yield* snowOverInParts(shakes.clone().translate(x, 0, z), { thick: 0.15, steep: [0.3, 0.6] }),
         ...[-1, 1].flatMap(side => atYearsEnd(wreath, { position: [x + side * post, middle, z + 0.22], radius: 0.36, thick: 0.1 }))])
 }
 function framedLights(screen) {
@@ -61,11 +61,11 @@ function framedLights(screen) {
     return strungLights(Array.from({ length: spans + 1 }, (_, index) => [x + (index / spans * 2 - 1) * (post + 0.7), beam - 0.06, z + 0.48]), { gap: 0.27, sag: 0.2, bulb: 0.34 })
 }
 
-function buildLying({ rocks, wood, bench, house, post, stump }) {
+function* buildLying({ rocks, wood, bench, house, post, stump }) {
     const parts = [
-        snowOver(rocks(), { thick: 0.09, steep: [0.3, 0.75] }),
+        yield* snowOverInParts(rocks(), { thick: 0.09, steep: [0.3, 0.75] }),
         // Limbs and fallen logs; not so high or so far off that nobody could see it.
-        snowOver(wood(), { thick: 0.05, steep: [0.42, 0.85], keep: (x, y, z) => y > 0.12 && y < 6.2 && Math.abs(x) < 13.6 && z > -37 && z < 1 }),
+        yield* snowOverInParts(wood(), { thick: 0.05, steep: [0.42, 0.85], keep: (x, y, z) => y > 0.12 && y < 6.2 && Math.abs(x) < 13.6 && z > -37 && z < 1 }),
     ]
     const drifts = []
     if (bench) drifts.push({ position: [bench.position[0] + 0.02, 0.475, bench.position[2]], scale: [0.42, 0.09, 1.64], grain: 0.1 }, { position: [bench.position[0] + 0.24, 0.945, bench.position[2]], scale: [0.08, 0.06, 1.62], grain: 0.1 })
@@ -75,12 +75,12 @@ function buildLying({ rocks, wood, bench, house, post, stump }) {
         const slope = snowGeometry([{ position: [0, 0, 0], scale: [0.27, 0.06, 0.46], grain: 0.05 }]).rotateZ(-side * 0.62).translate(house[0] + side * 0.11, house[1] + 0.235, house[2])
         parts.push(slope)
     }
-    parts.push(snowGeometry(drifts))
+    parts.push(yield* snowGeometryInParts(drifts))
     parts.push(
-        ...snowman({ position: [-17.9, 0.12, -8.2], turn: 1.45, scale: 1.25, scarf: '#c81e2a' }), ...snowman({ position: [-18.3, 0.12, -9.7], turn: 1.15, scale: 0.8, scarf: '#2a7a4a', hat: '#5a2030' }),
+        ...yield* oneByOne(snowman, [{ position: [-17.9, 0.12, -8.2], turn: 1.45, scale: 1.25, scarf: '#c81e2a' }, { position: [-18.3, 0.12, -9.7], turn: 1.15, scale: 0.8, scarf: '#2a7a4a', hat: '#5a2030' }]),
         ...atYearsEnd(present, { position: [-18.1, 0.1, -12.2], turn: 0.5, size: [0.5, 0.36, 0.5], paper: '#b8202c' }), ...atYearsEnd(present, { position: [-17.8, 0.1, -13.6], turn: -0.4, size: [0.4, 0.5, 0.4], paper: '#26508a', ribbon: '#ffffff' }),
     )
-    return mergeSnow(parts)
+    return yield* mergeSnowInParts(parts)
 }
 
 const OLD_PRINTS = ({ pathX }) => [
@@ -124,9 +124,9 @@ export function forestWinter(id, quality, layout, screen) {
     }
     return {
         lying,
-        field: () => prebuilt(`forest-snow:${id}`, () => snowField({ low: [-25, -44], high: [25, 4], fine: quality === 'high' ? 128 : 64, close: 0.022, base: 0.016, depth: depthOver(layout()) })),
-        solid: () => prebuilt(`forest-snow-lying:${id}`, () => buildLying(layout())),
-        framed: () => prebuilt(`forest-snow-framed:${shape}`, () => buildFramed(screen, layout().shakes(screen))),
+        field: piece(`forest-snow:${id}`, () => snowFieldInParts({ low: [-25, -44], high: [25, 4], fine: quality === 'high' ? 128 : 64, close: 0.022, base: 0.016, depth: depthOver(layout()) })),
+        solid: piece(`forest-snow-lying:${id}`, () => buildLying(layout())),
+        framed: piece(`forest-snow-framed:${shape}`, () => buildFramed(screen, layout().shakes(screen))),
         prints: () => prebuilt(`forest-snow-prints:${id}`, () => trackedSnow(OLD_PRINTS(layout()), lying)),
         shed: layout().trunks.filter(([x, , z]) => Math.abs(x) < 14.6 && z > -26).flatMap(([x, , z], tree) => [0, 1].map(limb => [x + 2.3 * Math.cos(tree * 2.1 + limb * 2.6), 4.6 + (tree + limb) % 3 * 0.8, z + 2.3 * Math.sin(tree * 2.1 + limb * 2.6)])),
         ...(SEASON.snow ? { fir, firs: FIRS_STAND, lights: () => prebuilt(`forest-festive:${id}:${shape}`, () => [...prebuilt(`forest-festive:${id}`, () => festiveItems(layout())), ...framedLights(screen)]) } : {}),

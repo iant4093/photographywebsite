@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, PhotoScreen, SkyDome, paintedTexture, reliefMaps, seeded, speckle } from '../kit'
+import { GLSL_NOISE, Glow, MIRROR_SIZE, PhotoScreen, SkyDome, mirrored, paintedTexture, reliefMaps, seeded, speckle } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -47,10 +47,9 @@ const SKY = { top: '#05030c', bottom: '#2c1238', horizon: '#5a2a5a' }
 // below the horizon, neon off every side and the billboard straight ahead.
 // The wet roof, puddles and steel mirror it.
 let environment = null
-function neonEnvironment() {
-    if (environment) return environment
-    const width = 1024
-    const height = 512
+const neonEnvironment = () => mirrored(environment ??= neonPicture())
+function neonPicture() {
+    const [width, height] = MIRROR_SIZE
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
@@ -115,10 +114,10 @@ function neonEnvironment() {
     face.addColorStop(1, '#2a1a30')
     context.fillStyle = face
     context.fillRect(left, top, right - left, bottom - top)
-    environment = new THREE.CanvasTexture(canvas)
-    environment.mapping = THREE.EquirectangularReflectionMapping
-    environment.colorSpace = THREE.SRGBColorSpace
-    return environment
+    const picture = new THREE.CanvasTexture(canvas)
+    picture.mapping = THREE.EquirectangularReflectionMapping
+    picture.colorSpace = THREE.SRGBColorSpace
+    return picture
 }
 
 // ----------------------------------------------------------------- textures
