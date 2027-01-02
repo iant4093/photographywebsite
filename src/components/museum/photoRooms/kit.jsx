@@ -102,7 +102,7 @@ export function paintedTexture(key, size, draw, { repeat = [1, 1], color = true,
         })
     }
     Object.assign(texture.userData, { paint, size })
-    Object.defineProperty(texture.userData, 'canvas', { get() { paint(); return canvas } })
+    Object.defineProperty(texture.userData, 'canvas', { configurable: true, get() { paint(); return canvas } })
     if (atOnce || museumStandsStill()) paint()
     else whenStill(paint)
     texture.needsUpdate = true
