@@ -1,0 +1,57 @@
+.museum-speed-progress {
+  position: fixed;
+  z-index: 21;
+  top: max(1rem, env(safe-area-inset-top));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.55rem 0.6rem 0.55rem 1rem;
+  color: #eee8dc;
+  border: 1px solid rgb(238 232 220 / 38%);
+  background: #171411;
+  font-size: 0.82rem;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.museum-speed-progress strong { color: #c59a6a; }
+
+.museum-speed-progress button {
+  min-height: 2.25rem;
+  padding: 0 0.9rem;
+  color: inherit;
+  border: 1px solid rgb(238 232 220 / 38%);
+  background: transparent;
+  cursor: pointer;
+}
+
+.museum-speed-panel {
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+}
+
+.museum-entry-panel.museum-speed-panel h1 { font-size: clamp(1.9rem, 4.6vw, 3.1rem); line-height: 1.05; }
+
+.museum-speed-panel table {
+  width: 100%;
+  margin-top: 1.1rem;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.museum-speed-panel :is(th, td) {
+  padding: 0.42rem 0.5rem 0.42rem 0;
+  border-bottom: 1px solid rgb(238 232 220 / 14%);
+  font-weight: 400;
+  text-align: right;
+}
+
+.museum-speed-panel :is(th:first-child) { text-align: left; }
+
+.museum-speed-panel thead th { color: #bfb3a3; vertical-align: bottom; }
+
+.museum-speed-panel tr[data-bad] { color: #f0b48c; }
+
+.museum-speed-panel .museum-speed-entries { margin-top: 0.9rem; font-size: 0.82rem; }

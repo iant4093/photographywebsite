@@ -8,6 +8,7 @@ import { Link } from 'react-router'
 import * as THREE from 'three'
 import { imageHeaderSize } from '../utils/imageHeaderSize'
 import { isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhotoThemeFor } from '../utils/museumPhotoRooms'
+import { museumSpeedTestWanted } from '../utils/museumSpeedTest'
 import { museumCurtainPush } from '../components/museum/museumAvatarCompany'
 import { MuseumPhotoRoom, museumPhotoRoomWarmup, preloadMuseumPhotoTheme, wantMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
 import { setMuseumKitRenderer } from '../components/museum/photoRooms/kitRenderer'
@@ -198,6 +199,8 @@ const MuseumSelfAvatar = lazy(() => import('../components/museum/MuseumLocalVisi
     .then(module => ({ default: module.MuseumSelfAvatar })))
 // The M map, loaded the first time it opens.
 const MuseumMap = lazy(() => import('../components/museum/MuseumMap'))
+// Only for an address that asks for it (?speed-test).
+const MuseumSpeedTest = lazy(() => import('../components/museum/MuseumSpeedTest'))
 
 // Draws each frame. In third person (and while swinging between views) it
 // draws from the view camera behind the shoulder; otherwise from the eyes.
@@ -6115,7 +6118,7 @@ function MuseumBaseLights({ touchMode, wing = false }) {
     )
 }
 
-const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, rehearsalRoom, trip, portalBusy, veil, startAtPainting, onRest, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onViewReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson }) {
+const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, rehearsalRoom, trip, portalBusy, veil, startAtPainting, onRest, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onViewReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson, doorsRef }) {
     // Two world slots beside the gallery: the album wing, and a photo room
     // stepped into from one of its prints. Inside a photo room its album stays
     // mounted (hidden), so walking back out is instant and lands at the print.
@@ -6424,6 +6427,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         if (passable) passableRoomIds.current.add(roomId)
         else passableRoomIds.current.delete(roomId)
     }, [])
+    // (For the page: the speed test walks through them.)
+    useEffect(() => { doorsRef.current = passableRoomIds.current }, [doorsRef])
     // The collision sweep (tests/browser/museum-collision-sweep.mjs) tests the
     // controller's own world, chairs and open gates. Development-only.
     useEffect(() => {
@@ -6650,7 +6655,9 @@ export default function ImmersiveGalleryDesktop() {
         if (follow) setFollowResult(follow)
     }, [])
     // Opening a friend's link means joining them, whatever was chosen before.
-    const localMultiplayer = avatarPreviewMode || (multiplayerAvailable && (joinMode === 'together' || Boolean(joinTarget)))
+    // (A walk that measures itself goes alone: nobody should meet it.)
+    const [speedTest] = useState(() => museumSpeedTestWanted())
+    const localMultiplayer = !speedTest && (avatarPreviewMode || (multiplayerAvailable && (joinMode === 'together' || Boolean(joinTarget))))
     const roomStatusOverride = developmentMultiplayer ? previewParams.get('museum-room-status') : null
     const roomView = avatarPreviewMode ? null
         : museumRoomStatusView({ mode: localMultiplayer ? 'together' : 'alone', status: roomStatus, ...roomOthers,
@@ -7116,7 +7123,7 @@ export default function ImmersiveGalleryDesktop() {
             // Older implementations can reject synchronously.
         }
     }, [touchMode, avatarPreviewMode, localMultiplayer, playerAvatarId])
-    const startPanel = !locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump
+    const startPanel = !speedTest && !locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump
     const controlsEnabled = useMemo(() => ({
         locked,
         activeRoomId: renderedActiveRoomId,
@@ -7125,6 +7132,7 @@ export default function ImmersiveGalleryDesktop() {
     const motionSuppressed = reducedMotion && !motionOverride
     // The M map of the space the visitor is in (MuseumMap reads the camera and visitors through mapThree).
     const mapThree = useRef(null)
+    const doorsRef = useRef(null)
     const [mapOpen, setMapOpen] = useMuseumMap(sceneReady && locked && !avatarPreviewMode && !visualPreview && !developmentTour)
     const canvasCamera = useMemo(() => ({
         fov: touchMode ? Math.max(68, preferences.fov) : preferences.fov,
@@ -7163,6 +7171,16 @@ export default function ImmersiveGalleryDesktop() {
         // answer until the graphics side is through with all it has been given.)
         gl.extensions.has('WEBGL_multi_draw')
         void kindleMuseumShaders(gl).catch(() => {})
+    }, [touchMode])
+    // What the speed test has to hand, as of now.
+    const speedStage = useRef(null)
+    useEffect(() => {
+        if (speedTest) speedStage.current = { three: mapThree.current, input: touchInput, lookScale: (touchMode ? 0.003 : 0.0024) * preferences.sensitivity,
+            world: wing || layout, busy: portalBusy, walking: locked, openAlbum, doors: doorsRef, thirdPerson, showThirdPerson: chooseThirdPerson }
+    })
+    const startSpeedTest = useCallback(() => {
+        wantsToPlay.current = true
+        setPlayMode(touchMode ? 'touch' : 'drag')
     }, [touchMode])
     if (error) return <CatalogStatus error={error} onRetry={() => {
         setError('')
@@ -7249,6 +7267,7 @@ export default function ImmersiveGalleryDesktop() {
                         thirdPerson={thirdPerson}
                         thirdPersonOn={thirdPersonOn}
                         onThirdPerson={chooseThirdPerson}
+                        doorsRef={doorsRef}
                     />
                 </Suspense>
             </Canvas>}
@@ -7393,6 +7412,7 @@ export default function ImmersiveGalleryDesktop() {
                     </details>
                 </div>
             )}
+            {speedTest && <Suspense fallback={null}><MuseumSpeedTest stage={speedStage} ready={hallReady} onStart={startSpeedTest} onEnd={pauseGallery} /></Suspense>}
             {/* (Only seen where it takes a moment: .museum-stepping-into.) */}
             {trip && trip.destination && trip.destination === steppingInto && (
                 <div className="museum-stepping-into" data-leaving={trip.phase !== 'jump'} role="status">
