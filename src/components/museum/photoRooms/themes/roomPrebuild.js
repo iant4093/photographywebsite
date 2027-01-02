@@ -75,8 +75,12 @@ function go(each) {
 }
 // Something a piece can be used without: done when nothing moves, in turn. A room is
 // put together before (useMuseumRoomOnTheWay), and has it before it is shown.
+// Two rooms may wear the same picture: then it is asked for by each, and whichever is
+// stepped into first does it. (`task` has to put up with being called again.)
 export function whenStill(task) {
-    queue.push({ task, room: at ?? wanted, aside: true })
+    const room = at ?? wanted
+    if (queue.some(each => each.task === task && each.room === room)) return
+    queue.push({ task, room, aside: true })
     run()
 }
 // One of those of a room somebody is waiting for, now; whether there are any more.

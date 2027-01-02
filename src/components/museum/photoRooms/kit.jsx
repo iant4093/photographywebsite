@@ -56,6 +56,20 @@ const textures = new Map()
 // photograph (whenStill; MuseumPhotoRoom sees to it that none is missing on arrival).
 // Whoever looks at the canvas has it painted there and then. `atOnce`: what the
 // gallery itself wears as well.
+// What was left for later, by what it is for; and for the room that asks now as well:
+// left to the one it was first made for, a picture two rooms wear was never painted for
+// whoever stepped into the other.
+const left = new Map()
+function nowOrLater(what, task) {
+    if (museumStandsStill()) return void task()
+    const later = () => { if (left.delete(what)) task() }
+    left.set(what, later)
+    whenStill(later)
+}
+function hereAsWell(what) {
+    if (left.has(what)) whenStill(left.get(what))
+    return what
+}
 let pending = null
 function pendingImage() {
     if (pending) return pending
@@ -70,7 +84,7 @@ function pendingImage() {
 }
 export function paintedTexture(key, size, draw, { repeat = [1, 1], color = true, seed = 7, atOnce = false } = {}) {
     const id = `${key}:${size}:${repeat.join('x')}`
-    if (textures.has(id)) return textures.get(id)
+    if (textures.has(id)) return hereAsWell(textures.get(id))
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = size
     const context = canvas.getContext('2d')
@@ -104,8 +118,8 @@ export function paintedTexture(key, size, draw, { repeat = [1, 1], color = true,
     }
     Object.assign(texture.userData, { paint, size })
     Object.defineProperty(texture.userData, 'canvas', { configurable: true, get() { paint(); return canvas } })
-    if (atOnce || museumStandsStill()) paint()
-    else whenStill(paint)
+    if (atOnce) paint()
+    else nowOrLater(texture, paint)
     texture.needsUpdate = true
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping
     texture.repeat.set(...repeat)
@@ -292,9 +306,8 @@ export function mirrored(picture) {
         mirror.by = renderer
         // (Laid out again: another picture's may have been of another size.)
         const make = () => { mirrorFor(maker, picture); maker.fromEquirectangular(picture, mirror.target) }
-        if (museumStandsStill()) make()
-        else whenStill(make)
-    }
+        nowOrLater(mirror, make)
+    } else hereAsWell(mirror)
     return mirror.target.texture
 }
 // Room for it, as three lays it out itself, which has no other name for that.
@@ -367,7 +380,7 @@ export function glowTexture(softness = 1.6) {
 // when nothing moves, as above.)
 export function signTexture(key, width, height, draw) {
     const id = `sign:${key}`
-    if (textures.has(id)) return textures.get(id)
+    if (textures.has(id)) return hereAsWell(textures.get(id))
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
@@ -376,8 +389,7 @@ export function signTexture(key, width, height, draw) {
         draw(canvas.getContext('2d'), width, height)
         texture.needsUpdate = true
     }
-    if (museumStandsStill()) write()
-    else whenStill(write)
+    nowOrLater(texture, write)
     texture.colorSpace = THREE.SRGBColorSpace
     texture.anisotropy = 8
     textures.set(id, texture)

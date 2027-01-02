@@ -53,9 +53,12 @@ export const museumPhotoThemeKnown = id => loads.has(id)
 export const museumPhotoThemeMade = id => here.has(id) && !prebuildsLeft(id)
 export const preloadMuseumPhotoTheme = id => MUSEUM_PHOTO_THEME_COMPONENTS[id]?.ahead() ?? null
 // As above, for the photograph somebody stands at: before those got ready ahead.
+// (The last they stood at: one whose code was slow to come is not it any more.)
+let wanted = null
 export function wantMuseumPhotoTheme(id) {
+    wanted = id
     const load = preloadMuseumPhotoTheme(id)
-    return load && Promise.all([load, MuseumPhotoRoom.ahead()]).then(() => preferPrebuilds(id))
+    return load && Promise.all([load, MuseumPhotoRoom.ahead()]).then(() => { if (wanted === id) preferPrebuilds(id) })
 }
 
 // Photo rooms still compiling and uploading before their first view (`pending`), those
