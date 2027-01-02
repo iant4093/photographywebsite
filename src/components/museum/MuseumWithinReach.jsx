@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { museumDuskReach } from '../../utils/museumHallReach'
 import { useWorldFrame } from './useWorldFrame'
+import { updateVisibleGroupMatrices } from './visibleGroupMatrices'
 
 // Children drawn only while the camera is between `from` and `to` metres of a
 // place in the hall, looked at along the floor, and (`half` its length) not yet
@@ -15,5 +16,5 @@ export default function MuseumWithinReach({ x, z, from = 0, to = Infinity, half 
         const { along, reach } = museumDuskReach(camera)
         group.current.visible = away >= from - slack && away < to + slack && Math.abs(z - along) - half <= reach
     })
-    return <group ref={group}>{children}</group>
+    return <group ref={group} updateMatrixWorld={updateVisibleGroupMatrices}>{children}</group>
 }

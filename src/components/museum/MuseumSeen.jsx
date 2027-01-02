@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { useWorldFrame } from './useWorldFrame'
+import { updateVisibleGroupMatrices } from './visibleGroupMatrices'
 
 // Part of an album's room, drawn while anything of its `boxes` (each: left,
 // right, lowest edge, nearest and farthest z; none: its floor) can be seen
@@ -10,5 +11,5 @@ export default function MuseumSeen({ sight, bays, boxes = null, children }) {
         sight.look(camera)
         group.current.visible = bays.some(bay => (boxes ? boxes.some(box => sight.sees(bay, ...box)) : sight.reaches(bay)))
     })
-    return <group ref={group}>{children}</group>
+    return <group ref={group} updateMatrixWorld={updateVisibleGroupMatrices}>{children}</group>
 }

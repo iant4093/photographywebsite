@@ -119,6 +119,7 @@ import { museumTouch } from '../utils/museumLayers'
 import { createMuseumHallDamask, createMuseumHallPlaster, museumHallStretches } from '../utils/museumHallWalls'
 import { MUSEUM_HALL_SIGHT, museumDuskReach, museumPlainDoorReach, museumStretch } from '../utils/museumHallReach'
 import { createMuseumFarDoorway, FAR_DOORWAY_MATERIAL } from '../components/museum/museumFarDoorway'
+import { updateVisibleGroupMatrices } from '../components/museum/visibleGroupMatrices'
 import MuseumWithinReach from '../components/museum/MuseumWithinReach'
 import { useMuseumHallInSight } from '../components/museum/useMuseumHallInSight'
 import { MuseumWorld, useInnerWorld, useWorldFrame } from '../components/museum/useWorldFrame'
@@ -1117,12 +1118,6 @@ async function chooseMuseumSharpness(gl, scene, camera, { pace, cancelled }) {
     const dpr = museumMeasuredDpr(profile, cost, refresh)
     gl.setPixelRatio(dpr)
     museumSharpness.choose(dpr, museumFrameBudget(refresh))
-}
-
-// Three updates world matrices even for invisible descendants. Closed rooms
-// and the gallery on the other side of a portal can skip that entire walk.
-function updateVisibleGroupMatrices(force) {
-    if (this.visible) THREE.Group.prototype.updateMatrixWorld.call(this, force)
 }
 
 // Draws a closed room once into a single pixel, one new shader program per
