@@ -67,8 +67,6 @@
   --animate-fade-in: fade-in 0.6s ease-out;
   --animate-slide-up: slide-up 0.5s ease-out;
   --animate-scale-in: scale-in 0.3s ease-out;
-  --animate-fade-slide-up: fade-slide-up 0.7s ease-out both;
-  --animate-slide-in-right: slide-in-right 0.5s ease-out both;
 }
 
 /* Keyframe animations */
@@ -103,18 +101,6 @@
   to {
     opacity: 1;
     transform: scale(1);
-  }
-}
-
-@keyframes fade-slide-up {
-  from {
-    opacity: 0;
-    transform: translateY(30px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -340,16 +326,4 @@ html.editorial-scrollbar-active body::-webkit-scrollbar {
 @keyframes progressive-image-reveal {
   from { opacity: 0; }
   to { opacity: 1; }
-}
-
-/* Grid item scroll-triggered animation */
-.grid-item {
-  opacity: 0;
-  transform: translateY(24px);
-  transition: opacity 0.6s ease-out, transform 0.6s ease-out, box-shadow 0.5s ease, translate 0.5s ease;
-}
-
-.grid-item.is-visible {
-  opacity: 1;
-  transform: translateY(0);
 }

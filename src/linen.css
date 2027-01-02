@@ -373,18 +373,12 @@
   margin-top: clamp(4rem, calc(var(--linen-mobile-height, 100svh) * 0.10), 6rem);
 }
 
-.linen-site .linen-kicker,
 .linen-site .linen-section-heading > span,
 .linen-site .linen-category-number {
   color: var(--color-amber-dark);
   font: 500 0.6rem/1.4 var(--font-sans);
   letter-spacing: 0.18em;
   text-transform: uppercase;
-}
-
-.linen-site .linen-kicker {
-  margin-bottom: 1rem;
-  color: rgba(255, 255, 255, 0.78);
 }
 
 .linen-site .linen-button {
@@ -435,10 +429,6 @@
 
 .linen-site .linen-section-heading-no-index > label {
   grid-column: 3;
-}
-
-.linen-site .linen-section-heading-compact {
-  grid-template-columns: minmax(7rem, 0.26fr) minmax(0, 1fr);
 }
 
 .linen-site .linen-catalog-paper {
@@ -866,11 +856,6 @@
 }
 
 @media (max-width: 720px) {
-  .linen-site .linen-footer-inner {
-    flex-direction: column;
-    text-align: center;
-  }
-
   .linen-site .linen-footer-links {
     width: 100%;
     min-width: 0;

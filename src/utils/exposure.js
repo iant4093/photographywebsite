@@ -2,41 +2,37 @@ export const EXPOSURE_GROUPS = Object.freeze([
     {
         id: 'aperture',
         label: 'Aperture',
-        read: image => parseAperture(image?.exif?.focalRatio),
         options: [
-            { id: 'wide', label: 'Wide open', detail: 'f/1–f/2.8', matches: value => value > 0 && value <= 2.8 },
-            { id: 'middle', label: 'Balanced', detail: 'f/3.2–f/7.1', matches: value => value > 2.8 && value <= 7.1 },
-            { id: 'deep', label: 'Stopped Down', detail: 'f/8+', matches: value => value > 7.1 },
+            { id: 'wide', label: 'Wide open', detail: 'f/1–f/2.8' },
+            { id: 'middle', label: 'Balanced', detail: 'f/3.2–f/7.1' },
+            { id: 'deep', label: 'Stopped Down', detail: 'f/8+' },
         ],
     },
     {
         id: 'shutter',
         label: 'Shutter speed',
-        read: image => parseShutterSeconds(image?.exif?.shutterSpeed),
         options: [
-            { id: 'motion', label: 'Motion', detail: '1/60s or slower', matches: value => value >= (1 / 60) },
-            { id: 'handheld', label: 'Handheld', detail: '1/80s–1/320s', matches: value => value < (1 / 60) && value >= (1 / 320) },
-            { id: 'frozen', label: 'Frozen action', detail: '1/400s or faster', matches: value => value > 0 && value < (1 / 320) },
+            { id: 'motion', label: 'Motion', detail: '1/60s or slower' },
+            { id: 'handheld', label: 'Handheld', detail: '1/80s–1/320s' },
+            { id: 'frozen', label: 'Frozen action', detail: '1/400s or faster' },
         ],
     },
     {
         id: 'iso',
         label: 'ISO',
-        read: image => parseIso(image?.exif?.iso),
         options: [
-            { id: 'clean', label: 'Clean light', detail: 'ISO 50–200', matches: value => value > 0 && value <= 200 },
-            { id: 'available', label: 'Available light', detail: 'ISO 250–800', matches: value => value > 200 && value <= 800 },
-            { id: 'low', label: 'Low light', detail: 'ISO 1000+', matches: value => value > 800 },
+            { id: 'clean', label: 'Clean light', detail: 'ISO 50–200' },
+            { id: 'available', label: 'Available light', detail: 'ISO 250–800' },
+            { id: 'low', label: 'Low light', detail: 'ISO 1000+' },
         ],
     },
     {
         id: 'focal',
         label: 'Focal length',
-        read: image => parseFocalLength(image?.exif?.focalLength),
         options: [
-            { id: 'wide', label: 'Wide', detail: '12–24mm', matches: value => value > 0 && value <= 24 },
-            { id: 'normal', label: 'Normal', detail: '25–70mm', matches: value => value > 24 && value <= 70 },
-            { id: 'telephoto', label: 'Telephoto', detail: '71mm+', matches: value => value > 70 },
+            { id: 'wide', label: 'Wide', detail: '12–24mm' },
+            { id: 'normal', label: 'Normal', detail: '25–70mm' },
+            { id: 'telephoto', label: 'Telephoto', detail: '71mm+' },
         ],
     },
 ])
@@ -79,13 +75,6 @@ export function parseShutterSeconds(value) {
     return Number.isFinite(numeric) && numeric > 0 ? numeric : 0
 }
 
-export function matchingExposurePhotos(images, groupId, optionId) {
-    const group = EXPOSURE_GROUPS.find(candidate => candidate.id === groupId)
-    const option = group?.options.find(candidate => candidate.id === optionId)
-    if (!group || !option) return []
-    return images.filter(image => option.matches(group.read(image)))
-}
-
 export function hasCompleteSettings(image) {
     const exif = image?.exif
     return Boolean(
@@ -119,13 +108,4 @@ export function buildSettingsRoundForImage(images, image, random = Math.random) 
     const distractors = shuffled([...new Set([...observed, ...field.defaults].filter(value => value !== answer))], random).slice(0, 3)
     const options = shuffled([answer, ...distractors], random)
     return { image, field: field.id, prompt: field.prompt, answer, options }
-}
-
-export function buildSettingsRound(images, previousId = '', random = Math.random) {
-    const eligible = images.filter(hasCompleteSettings)
-    if (!eligible.length) return null
-    const alternatives = eligible.filter(image => (image.mediaId || image.id || image.url) !== previousId)
-    const candidates = alternatives.length ? alternatives : eligible
-    const image = candidates[Math.floor(random() * candidates.length)]
-    return buildSettingsRoundForImage(eligible, image, random)
 }

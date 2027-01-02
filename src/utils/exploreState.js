@@ -277,18 +277,6 @@ export function writeExploreBrowseState(key, value) {
     return snapshotCopy(snapshot)
 }
 
-export function saveExploreBrowseScroll(key, scrollY) {
-    loadSnapshots()
-    const snapshot = browseSnapshots.get(key)
-    const value = Number(scrollY)
-    if (!snapshot || !Number.isFinite(value) || value < 0 || value > 10_000_000) return
-    snapshot.scrollY = value
-    snapshot.lastAccessedAt = Date.now()
-    browseSnapshots.delete(key)
-    browseSnapshots.set(key, snapshot)
-    persistSnapshots()
-}
-
 export function clearExploreBrowseState() {
     browseLoaded = true
     browseSnapshots.clear()

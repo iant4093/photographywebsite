@@ -17,9 +17,7 @@
 }
 
 .linen-site .scroll-animate,
-.linen-site .scroll-animate.is-visible,
-.linen-site .grid-item,
-.linen-site .grid-item.is-visible {
+.linen-site .scroll-animate.is-visible {
   opacity: 1 !important;
   transition: none !important;
   transform: none;

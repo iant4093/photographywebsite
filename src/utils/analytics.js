@@ -166,18 +166,6 @@ export function trackFrontendError(kind) {
     return trackAnalyticsEvent({ name: 'frontend_error', kind })
 }
 
-export function ratingForVital(metric, value) {
-    const thresholds = {
-        LCP: [2500, 4000],
-        INP: [200, 500],
-        CLS: [0.1, 0.25],
-    }[metric]
-    if (!thresholds) return 'poor'
-    if (value <= thresholds[0]) return 'good'
-    if (value <= thresholds[1]) return 'needs-improvement'
-    return 'poor'
-}
-
 export function resetAnalyticsForTests() {
     flushPromise = null
     queue = []

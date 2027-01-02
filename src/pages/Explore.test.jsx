@@ -17,7 +17,6 @@ const api = vi.hoisted(() => ({ requestAlbumOriginalComparison: vi.fn(), request
 const scroll = vi.hoisted(() => ({ saveVerticalScroll: vi.fn(), useScrollRestoration: vi.fn() }))
 const exploreState = vi.hoisted(() => ({
   readExploreBrowseState: vi.fn(() => null),
-  saveExploreBrowseScroll: vi.fn(),
   writeExploreBrowseState: vi.fn(),
 }))
 

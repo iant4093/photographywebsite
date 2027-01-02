@@ -67,7 +67,3 @@ export async function sharePage({ title = 'Ian Truong Photography', text = '', u
     await copyText(url)
     return 'copied'
 }
-
-export function shareUrlForCurrentPage() {
-    return currentPageUrl()
-}
