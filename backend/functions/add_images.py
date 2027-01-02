@@ -129,6 +129,19 @@ def handler(event, context):
                         candidate["videoJobs"] = video_jobs.prepare(album, fresh_images)
                         values[":video_jobs"] = candidate["videoJobs"]
                         expression += ", videoJobs = :video_jobs"
+                if not album.get("coverImageUrl"):
+                    # An album emptied earlier has no cover; its next upload becomes one.
+                    first = fresh_images[0]
+                    thumb = first.get("thumbKey", "")
+                    cover = {
+                        "coverImageUrl": (album_type == "video" and thumb) or first["rawKey"],
+                        "coverThumbKey": thumb,
+                        "coverBlurhash": first.get("blurhash", ""),
+                    }
+                    candidate.update(cover)
+                    for field, value in cover.items():
+                        values[f":{field}"] = value
+                        expression += f", {field} = :{field}"
                 expression = mutation_expression(expression, album, values)
                 ensure_album_item_budget(candidate)
                 drive_backup_jobs.update_album(

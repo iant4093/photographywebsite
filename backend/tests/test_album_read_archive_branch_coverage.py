@@ -70,6 +70,7 @@ class GetAlbumBranchTests(unittest.TestCase):
             {"Key": f"albums/{ALBUM_ID}/"},
             {"Key": f"albums/{ALBUM_ID}/preview/v2/x.webp"},
             {"Key": f"albums/{ALBUM_ID}/preview/v3/x.webp"},
+            {"Key": f"albums/{ALBUM_ID}/qr/v1/0123456789abcdef01234567.svg"},
             {"Key": f"albums/{ALBUM_ID}/thumbnail/thumb_x.jpg"},
             {"Key": f"albums/{ALBUM_ID}/movie_hls/part.ts"},
             {},
