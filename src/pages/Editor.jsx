@@ -229,6 +229,7 @@ export default function Editor() {
     const viewportSizeRef = useRef({ width: 1, height: 1 })
     const panStartRef = useRef(null)
     const suppressImageClickRef = useRef(false)
+    const pressedImageRef = useRef(false)
     const liveEditStartRef = useRef(null)
     const openGenerationRef = useRef(0)
     const decodeControllerRef = useRef(null)
@@ -1097,6 +1098,7 @@ export default function Editor() {
                         onPointerDown={(event) => {
                             if (!source) return
                             const isImage = event.target instanceof Element && Boolean(event.target.closest('.editor-canvas-transform'))
+                            pressedImageRef.current = isImage
                             if (!isImage) return
                             panStartRef.current = { x: event.clientX, y: event.clientY, pan, moved: false, isImage }
                             if (zoom !== 'fit') setIsPanning(true)
@@ -1125,6 +1127,17 @@ export default function Editor() {
                             suppressImageClickRef.current = false
                             setIsPanning(false)
                         }}
+                        // Chrome sends the click to the stage, which captured the
+                        // pointer, and other browsers to the photo inside it.
+                        onClick={(event) => {
+                            if (!source || !(pressedImageRef.current || event.target.closest('.editor-canvas-transform'))) return
+                            pressedImageRef.current = false
+                            if (suppressImageClickRef.current) {
+                                suppressImageClickRef.current = false
+                                return
+                            }
+                            toggleImageZoom(event.clientX, event.clientY)
+                        }}
                     >
                         {!source ? (
                             <button type="button" className="editor-dropzone" onClick={() => fileInputRef.current?.click()}>
@@ -1143,13 +1156,6 @@ export default function Editor() {
                                     marginLeft: `${displaySize.width / -2}px`,
                                     marginTop: `${displaySize.height / -2}px`,
                                     transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
-                                }}
-                                onClick={(event) => {
-                                    if (suppressImageClickRef.current) {
-                                        suppressImageClickRef.current = false
-                                        return
-                                    }
-                                    toggleImageZoom(event.clientX, event.clientY)
                                 }}
                             >
                                 <canvas ref={afterCanvasRef} className="editor-image-canvas" aria-label="Edited photo preview" />

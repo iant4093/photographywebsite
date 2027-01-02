@@ -29,12 +29,21 @@ export default function usePhotoRetry(id) {
     }, [failed, tryAgain])
 
     const repeat = round * (RETRY_DELAYS_MS.length + 1) + attempt
+    const sourceFor = (src) => repeat && isPrivateMediaSource(src) ? cacheBustedSource(src, repeat) : src
     return {
         // A new element asks again; the same one would keep its failed answer.
         repeat,
         firstAttempt: attempt === 0,
         failed,
-        sourceFor: (src) => repeat && isPrivateMediaSource(src) ? cacheBustedSource(src, repeat) : src,
+        sourceFor,
+        // One missing size must not stop the photo's main file, so the last try
+        // leaves the sizes out. Until then a phone never asks for the full file.
+        srcSetFor: (srcSet) => attempt < RETRY_DELAYS_MS.length && srcSet
+            ? srcSet.split(', ').map((candidate) => {
+                const [url, width] = candidate.split(' ')
+                return `${sourceFor(url)} ${width}`
+            }).join(', ')
+            : undefined,
         report,
         settle,
         tryAgain,

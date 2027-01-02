@@ -24,11 +24,12 @@ class TestPointerEvent extends MouseEvent {
 }
 
 let images
+let offline
 class FakeImage {
     constructor() { images.push(this) }
     set src(value) {
         this._src = value
-        queueMicrotask(() => (value.includes('broken') ? this.onerror?.() : this.onload?.()))
+        queueMicrotask(() => (value.includes('broken') || offline?.(value) ? this.onerror?.() : this.onload?.()))
     }
     get src() { return this._src }
     decode() { return Promise.resolve() }
@@ -56,6 +57,7 @@ const current = () => document.querySelector('.tv-layer.is-current .tv-frame img
 describe('TV mode', () => {
     beforeEach(() => {
         images = []
+        offline = null
         vi.useFakeTimers()
         vi.stubGlobal('Image', FakeImage)
         vi.stubGlobal('PointerEvent', TestPointerEvent)
@@ -376,6 +378,28 @@ describe('TV mode', () => {
         const backdrop = container.querySelector('.tv-layer.is-current .tv-backdrop')
         expect(backdrop).toHaveAttribute('src', 'https://cdn.test/a-640.webp')
         expect(backdrop).toHaveAttribute('decoding', 'sync')
+    })
+
+    it('keeps playing after the connection was gone for a while', async () => {
+        localStorage.setItem(TV_SETTINGS_KEY, JSON.stringify({ order: 'newest', background: 'dark' }))
+        api.fetchAllFavoritePhotos.mockResolvedValue({ images: Array.from({ length: 60 }, (_, index) => photo(`p${index}`)) })
+        mounted()
+        await flush()
+        // Photos loaded before the drop still come from the browser's own copy.
+        const copies = new Set(images.map((image) => image._src))
+        offline = (src) => !copies.has(src)
+        for (let slide = 0; slide < 14; slide += 1) {
+            await act(async () => { vi.advanceTimersByTime(8000) })
+            await flush()
+        }
+        offline = null
+        const shown = new Set()
+        for (let slide = 0; slide < 70; slide += 1) {
+            await act(async () => { vi.advanceTimersByTime(8000) })
+            await flush()
+            shown.add(current().getAttribute('src'))
+        }
+        expect(shown.size).toBeGreaterThan(40)
     })
 
     it('shows a photo whose backdrop fails, and loads no backdrops on the dark background', async () => {

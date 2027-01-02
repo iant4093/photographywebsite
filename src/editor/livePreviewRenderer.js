@@ -136,10 +136,13 @@ void main() {
 
     float originalLuma = dot(color, vec3(0.2126, 0.7152, 0.0722));
     float normalizedLuma = originalLuma / 255.0;
+    // Levels off where adjustments.js does.
+    float highlightPeak = u_lightA.z < 0.0 ? min(normalizedLuma, -102.0 / u_lightA.z) : normalizedLuma;
     float tonalLift = u_lightA.w * pow(1.0 - normalizedLuma, 2.0) * 1.25
         + u_lightB.y * (1.0 - normalizedLuma) * 0.65
-        + u_lightA.z * pow(normalizedLuma, 2.0) * 1.25
-        + u_lightB.x * normalizedLuma * 0.65;
+        + u_lightA.z * pow(highlightPeak, 2.0) * 1.25
+        + u_lightB.x * normalizedLuma * 0.65
+        - (normalizedLuma - highlightPeak) * 255.0;
     color += tonalLift;
 
     float contrast = (1.0 + u_lightA.y / 100.0) * (1.0 + u_color.w / 180.0);

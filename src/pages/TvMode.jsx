@@ -62,6 +62,14 @@ function Toggle({ label, checked, onChange }) {
     )
 }
 
+function withKey(keys, key, present) {
+    if (keys.has(key) === present) return keys
+    const next = new Set(keys)
+    if (present) next.add(key)
+    else next.delete(key)
+    return next
+}
+
 // A full-screen slideshow of every public favorite, framed like the lightbox.
 export default function TvMode() {
     const navigate = useNavigate()
@@ -90,7 +98,11 @@ export default function TvMode() {
     const swipe = useRef(null)
 
     const preloader = useMemo(() => createPreloader({
-        onReady: (key, ok) => (ok ? setReady : setFailed)((current) => new Set(current).add(key)),
+        // The last answer counts: a photo that failed offline loads fine later.
+        onReady: (key, ok) => {
+            setReady((current) => withKey(current, key, ok))
+            setFailed((current) => withKey(current, key, !ok))
+        },
     }), [])
     useEffect(() => () => preloader.clear(), [preloader])
 
@@ -124,7 +136,12 @@ export default function TvMode() {
     if (targetKey && ready.has(targetKey) && backdropSettled && current?.id !== targetKey) {
         setLayers([...layers.slice(-1), { id: targetKey, photo: target, serial: (current?.serial || 0) + 1 }])
     } else if (targetKey && failed.has(targetKey) && failedPhotos < count) {
-        setPosition((position + 1) % count)
+        // Straight to the next one that may load. Stepping there one draw at a
+        // time would hit React's limit after a long run of failures.
+        let next = position
+        do next = (next + 1) % count
+        while (next !== position && failed.has(mediaId(photos[next])))
+        setPosition(next)
     }
 
     // Decode the next few photos at the slide's own size, warm a few more.
