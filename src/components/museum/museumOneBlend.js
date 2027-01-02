@@ -18,11 +18,14 @@ vec4 museumBlended( vec4 seen ) {
     return vec4( kept.rgb * kept.a, museumBlend == ${OVER} ? kept.a : 0.0 );
 }`
 
+// For one that is laid over as it always was.
+export const ownBlend = () => ({ value: AS_IT_IS })
+
 // Sets the material's one way, and gives the uniform that says what it was.
 export function oneBlend(material) {
     const { blending, premultipliedAlpha } = material
     const own = blending !== THREE.NoBlending && ((blending !== THREE.NormalBlending && blending !== THREE.AdditiveBlending) || premultipliedAlpha)
-    if (own) return { value: AS_IT_IS }
+    if (own) return ownBlend()
     Object.assign(material, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
         blendEquationAlpha: null, blendSrcAlpha: null, blendDstAlpha: null })
     // (Read when it is drawn: what fades in is solid once it is there.)

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { MUSEUM_BLEND_GLSL, oneBlend, ownBlend } from '../../museumOneBlend'
 import { noPictures } from './roomShaders'
 
 // Several small looks (motes, sparks, glows, films) in one shader, told apart
@@ -53,13 +54,13 @@ export function shaderFamily(looks, { shared = '', placing = '' } = {}) {
             madeOf.set(key, {
                 looks: new Set(used),
                 vertexShader: `${lines('attribute', outer.attribute)}\n${head}\n${common}\n${places}\n${bodies('vertex')}\nvoid main() {\n    ${pick('Placed')}\n}`,
-                fragmentShader: `${head}\n${common}\n${bodies('fragment')}\nvoid main() {\n    ${pick('Seen')}\n}`,
+                fragmentShader: `${head}\n${common}\n${MUSEUM_BLEND_GLSL}\n${bodies('fragment')}\nvoid main() {\n    ${pick('Seen')}\n    gl_FragColor = museumBlended(gl_FragColor);\n}`,
             })
         }
         return madeOf.get(key)
     }
     const { vertexShader, fragmentShader } = only(new Set(names))
-    return { names, vertexShader, fragmentShader, only, latest: null, pictures: noPictures(vertexShader, fragmentShader) }
+    return { names, carried: [...outer.attribute.keys()], vertexShader, fragmentShader, only, latest: null, pictures: noPictures(vertexShader, fragmentShader) }
 }
 
 const familyOf = new WeakMap()
@@ -67,6 +68,40 @@ const wear = (material, { vertexShader, fragmentShader }) => {
     if (material.vertexShader === vertexShader) return
     Object.assign(material, { vertexShader, fragmentShader })
     material.needsUpdate = true
+}
+
+// What a shape's corners carry is built into the shader by the graphics side: the
+// sparks, lamps and snowflakes of one roof, each with numbers of their own, had it
+// build one shader six times, a third of a second with nothing drawn. So all shapes
+// that one shader draws in one way carry the same, the rest of it nothing.
+// (Copies are left out: there is seldom more than one kind of them.)
+// Again once the photograph is there: some glow in its colour, and are shaped anew.
+export function evenShapes(root) {
+    const ways = new Map()
+    root.traverse(object => {
+        const family = familyOf.get(object.material)
+        if (!family || object.isInstancedMesh || !object.geometry?.getAttribute('position')) return
+        if (!ways.has(family)) ways.set(family, new Map())
+        const way = `${object.isPoints ? 'points' : object.isLine ? 'line' : 'faces'}|${object.material.transparent}`
+        if (!ways.get(family).has(way)) ways.get(family).set(way, [])
+        ways.get(family).get(way).push(object)
+    })
+    for (const [family, kinds] of ways) for (const alike of kinds.values()) {
+        for (const name of [...family.carried, 'normal', 'uv']) {
+            const pattern = alike.map(({ geometry }) => geometry.getAttribute(name)).filter(Boolean).sort((a, z) => z.itemSize - a.itemSize)[0]
+            if (!pattern) continue
+            for (const { geometry } of alike) {
+                const own = geometry.getAttribute(name)
+                if (own?.itemSize !== pattern.itemSize) geometry.setAttribute(name, asWideAs(pattern, own, geometry.getAttribute('position').count))
+            }
+        }
+    }
+}
+// What is left out of a corner's numbers reads as 0, and as 1 in the fourth place.
+function asWideAs({ itemSize, normalized, array: { constructor: List } }, own, count) {
+    const wide = new List(count * itemSize)
+    if (own) for (let at = 0; at < count; at += 1) for (let place = 0; place < itemSize; place += 1) wide[at * itemSize + place] = place < own.itemSize ? own.array[at * own.itemSize + place] : place === 3 ? 1 : 0
+    return new THREE.BufferAttribute(wide, itemSize, normalized)
 }
 
 // The first thing drawn with a shader waits for all of it to be built, for every
@@ -83,6 +118,7 @@ export function trimFamilies(root) {
             worn.get(family).add(each)
         }
     })
+    evenShapes(root)
     for (const [family, materials] of worn) {
         family.latest = family.only(new Set([...materials].map(({ name }) => name)))
         materials.forEach(material => wear(material, family.latest))
@@ -93,7 +129,10 @@ export function trimFamilies(root) {
 // A material of the family. The settings that would make a second shader of it
 // are the same for all: seen from the front only (see `bothSides`), fog and
 // tone mapping left to the looks that want them, and a solid one says so by
-// `solid` (it writes what it covers and blends with nothing).
+// `solid` (it writes what it covers and blends with nothing). Light and veils are
+// laid over what is behind them in one way (oneBlend), or the graphics side makes
+// the shader ready again for each: what is solid hides what is behind it, and keeps
+// its own.
 export function lookMaterial(family, look, { uniforms = {}, solid = false, ...settings } = {}) {
     const number = family.names.indexOf(look)
     if (number < 0) throw new Error(`No look called ${look}`)
@@ -103,6 +142,7 @@ export function lookMaterial(family, look, { uniforms = {}, solid = false, ...se
         name: look, uniforms: { ...family.pictures(), ...uniforms, look: { value: number } }, vertexShader, fragmentShader, fog: false,
         ...(solid ? { transparent: false, blending: THREE.NoBlending } : { transparent: true, depthWrite: false }), ...settings,
     })
+    material.uniforms.museumBlend = solid ? ownBlend() : oneBlend(material)
     familyOf.set(material, family)
     return material
 }
@@ -119,6 +159,7 @@ export function bothSides(geometry) {
     return geometry
 }
 export function withNormals(geometry) {
-    if (!geometry.getAttribute('normal')) geometry.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(geometry.getAttribute('position').count * 4), 4, true))
+    // (Of the same kind as three's own shapes have: see `evenShapes`.)
+    if (!geometry.getAttribute('normal')) geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(geometry.getAttribute('position').count * 3), 3))
     return geometry
 }
