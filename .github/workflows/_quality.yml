@@ -28,6 +28,14 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run lint
+      - name: TEMP new tests on the old code
+        run: |
+          git fetch -q --depth=1 origin ebb75f6413cd || git fetch -q --depth=1 origin main
+          mkdir /tmp/new && git diff --name-only FETCH_HEAD HEAD -- src | grep -v test > /tmp/list || true
+          xargs -a /tmp/list tar cf /tmp/new/src.tar
+          xargs -a /tmp/list git checkout FETCH_HEAD --
+          npx vitest run src/pages/Admin.test.jsx src/pages/ManageAlbums.test.jsx src/pages/FavoriteSwipe.test.jsx src/utils/mediaUpload.test.js src/utils/uploadMultipart.test.js || true
+          tar xf /tmp/new/src.tar
       - name: Exercise redistributed RAW decoder
         run: npm run test:raw-decoder
       - name: Run frontend tests with deterministic public configuration
