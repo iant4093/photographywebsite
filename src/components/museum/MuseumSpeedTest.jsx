@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { browserName, speedTestReport, speedTestVerdict } from '../../utils/museumSpeedTest'
+import { browserName, chipName, speedTestEntries, speedTestReport, speedTestVerdict } from '../../utils/museumSpeedTest'
 import { createSpeedWalk, SpeedTestStopped } from './museumSpeedWalk'
 import './MuseumSpeedTest.css'
 
@@ -17,7 +17,7 @@ function deviceOf(gl) {
     const names = context.getExtension('WEBGL_debug_renderer_info')
     const graphics = (names && context.getParameter(names.UNMASKED_RENDERER_WEBGL)) || context.getParameter(context.RENDERER)
     return {
-        graphics,
+        graphics: chipName(graphics),
         browser: browserName(navigator.userAgent),
         screen: `${window.innerWidth} × ${window.innerHeight} at ${Math.round(window.devicePixelRatio * 100) / 100}×`,
         picture: `${gl.domElement.width} × ${gl.domElement.height}`,
@@ -93,7 +93,7 @@ export default function MuseumSpeedTest({ stage, ready, onStart, onEnd }) {
                         <th scope="row">{part.name}</th><td>{Math.round(part.fps)}</td><td>{part.freezes}</td><td>{part.hitches}</td><td>{Math.round(part.worst)} ms</td>
                     </tr>)}</tbody>
                 </table>
-                <p className="museum-speed-entries">{result.entries.filter(entry => !/^Back/.test(entry.name)).map(entry => `${entry.name}: ${(entry.ms / 1000).toFixed(1)} s`).join(' · ')}</p>
+                <p className="museum-speed-entries">{speedTestEntries(result.entries)}</p>
                 <button type="button" onClick={copy}>{copied ? 'Copied' : 'Copy the result'}</button>
                 <button type="button" className="museum-invite" onClick={() => window.location.reload()}>Run it again</button>
             </>}

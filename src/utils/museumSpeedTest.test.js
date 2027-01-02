@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildMuseumAlbumWing } from './museumAlbumWing'
 import { developmentMuseumFixtureAlbums } from './museumFixtureAlbums'
 import { buildMuseumCatalog, buildMuseumLayout, isMuseumPositionWalkable } from './museumLayout'
-import { browserName, museumSpeedTestWanted, speedTestAlbum, speedTestPrints, speedTestReport, speedTestRooms, speedTestStand, speedTestVerdict, speedTestWay, summariseFrames } from './museumSpeedTest'
+import { browserName, chipName, museumSpeedTestWanted, speedTestEntries, speedTestAlbum, speedTestPrints, speedTestReport, speedTestRooms, speedTestStand, speedTestVerdict, speedTestWay, summariseFrames } from './museumSpeedTest'
 
 const layoutOf = kind => buildMuseumLayout(buildMuseumCatalog(developmentMuseumFixtureAlbums(kind)))
 const frame = (ms, went = 0.03, turned = 0) => ({ ms, went, turned })
@@ -63,7 +63,7 @@ describe('the gallery speed test', () => {
         expect(speedTestVerdict([part(smooth)])).toBe('Smooth from start to finish.')
         expect(speedTestVerdict([part([...smooth, frame(40)])])).toBe('Smooth, with hardly a hitch.')
         expect(speedTestVerdict([part([...smooth, frame(140)])])).toBe('It froze once while moving.')
-        expect(speedTestVerdict([part([...smooth, frame(140), frame(200)])])).toBe('It froze 2 times while moving.')
+        expect(speedTestVerdict([part([...smooth, frame(140), frame(200)])])).toBe('It froze twice while moving.')
         expect(speedTestVerdict([part(Array.from({ length: 100 }, () => frame(29)))])).toBe('The picture is a little slow throughout. It never froze.')
         expect(speedTestVerdict([part(Array.from({ length: 100 }, () => frame(60)))])).toMatch(/^The picture is slow throughout/)
         expect(speedTestVerdict([])).toMatch(/slow/)
@@ -76,6 +76,21 @@ describe('the gallery speed test', () => {
         expect(text).toContain('First photo room: in after 1.9 s')
         expect(text).toContain('Build: abc')
     })
+
+    it('says how long stepping in took', () => {
+        expect(speedTestEntries([{ name: 'The album', ms: 1550 }, { name: 'Photo room 1', ms: 2000 }, { name: 'Back from photo room 1', ms: 9 }, { name: 'Photo room 2', ms: 1840 }]))
+            .toBe('Stepping into the album took 1.6 s, into the photo rooms 2.0, 1.8 s.')
+        expect(speedTestEntries([{ name: 'Waiting at the curtain', ms: 700 }])).toBe('The curtain opened after 0.7 s.')
+        expect(speedTestEntries([])).toBe('')
+    })
+
+    it.each([
+        ['ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Max, Unspecified Version)', 'Apple M3 Max'],
+        ['ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)', 'Intel Iris Xe Graphics'],
+        ['ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)', 'NVIDIA GeForce RTX 3060'],
+        ['Apple GPU', 'Apple GPU'],
+        ['Adreno (TM) 740', 'Adreno (TM) 740'],
+    ])('names the graphics chip', (renderer, name) => expect(chipName(renderer)).toBe(name))
 
     it.each([
         ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0', 'Edge 159 on Windows'],

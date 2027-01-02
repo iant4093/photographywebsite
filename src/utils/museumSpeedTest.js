@@ -85,7 +85,7 @@ export function speedTestVerdict(parts) {
     const time = parts.reduce((sum, part) => sum + part.seconds, 0)
     const fps = time ? parts.reduce((sum, part) => sum + part.fps * part.seconds, 0) / time : 0
     const pace = fps >= 50 ? '' : fps >= 28 ? 'The picture is a little slow throughout. ' : 'The picture is slow throughout. '
-    if (freezes) return `${pace}It froze ${freezes === 1 ? 'once' : `${freezes} times`} while moving.`
+    if (freezes) return `${pace}It froze ${['', 'once', 'twice'][freezes] ?? `${freezes} times`} while moving.`
     if (hitches > 6) return `${pace}No freezes, but ${hitches} small hitches while moving.`
     if (pace) return `${pace.trim()} It never froze.`
     return hitches ? 'Smooth, with hardly a hitch.' : 'Smooth from start to finish.'
@@ -110,6 +110,24 @@ export function speedTestReport({ device, loading, parts, entries, version }) {
         ...entries.map(entry => `${entry.name}: in after ${round(entry.ms / 1000, 1)} s`),
         ...(version ? ['', `Build: ${version}`] : []),
     ].join('\n')
+}
+
+// How long stepping in took, in a sentence.
+export function speedTestEntries(entries) {
+    const seconds = entry => (entry.ms / 1000).toFixed(1)
+    const rooms = entries.filter(entry => entry.name.startsWith('Photo room')).map(seconds)
+    const [album, curtain] = ['The album', 'Waiting at the curtain'].map(name => entries.find(entry => entry.name === name))
+    return [
+        curtain && `The curtain opened after ${seconds(curtain)} s.`,
+        album && `Stepping into the album took ${seconds(album)} s${rooms.length ? `, into the photo rooms ${rooms.join(', ')} s` : ''}.`,
+    ].filter(Boolean).join(' ')
+}
+
+// "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Max, Unspecified Version)": the chip alone.
+export function chipName(renderer) {
+    const inside = renderer.match(/^ANGLE \([^,]*, (.*)\)$/)?.[1]
+    if (!inside) return renderer
+    return inside.replace(/^ANGLE [\w ]*Renderer: /, '').replace(/,[^,]*$/, '').replace(/ \(0x[\da-f]+\)| Direct3D.*$| \(TM\)|\(R\)/gi, '').trim() || renderer
 }
 
 // "Chrome 159 on Windows": enough to know it by, and no more than that.
