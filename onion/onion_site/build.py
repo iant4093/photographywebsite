@@ -20,7 +20,7 @@ logger = logging.getLogger("onion.build")
 
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 SECTION_SORTS = ("Curated order", "Newest albums", "Oldest albums", "Title: A–Z", "Title: Z–A", "Most albums", "Fewest albums")
-ROW = 6  # Albums in a row on the front pages. The normal site has them all, but each cover costs seconds over Tor.
+ROW = 4  # Albums in a row on the front pages. The normal site has them all, but each cover costs seconds over Tor.
 SLIDES = 120
 SLIDE_SECONDS = 12
 

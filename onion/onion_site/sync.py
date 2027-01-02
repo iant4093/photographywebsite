@@ -20,6 +20,7 @@ logger = logging.getLogger("onion.sync")
 
 EXPLORE_PAGES = 5  # 48 photos each, for every color, time of day and season
 RETRY_HOURS = 24
+FAILED_ALBUMS = 5  # After this many in a row the site is having trouble. Ask for the rest next time.
 
 
 def _older_than(stamp, hours):
@@ -30,11 +31,15 @@ def _older_than(stamp, hours):
 
 
 def refresh_catalog(source, catalog):
-    """A new catalog. Raises SourceError, leaving the old one in use, if the list is incomplete."""
+    """(new catalog, problem). Raises SourceError, leaving the old one in use, if the list is incomplete.
+
+    An album that is not on the list always goes. One whose details can't be read
+    keeps its last copy, so it can't hold back the removal of another album.
+    """
     listed = source.albums()
     if not listed and catalog.get("albums"):
         raise SourceError("the album list came back empty")
-    albums = {}
+    albums, unread, in_a_row = {}, 0, 0
     for summary in listed:
         album_id = summary["albumId"]
         known = catalog.get("albums", {}).get(album_id)
@@ -42,9 +47,19 @@ def refresh_catalog(source, catalog):
             albums[album_id] = known
             continue
         try:
+            if in_a_row >= FAILED_ALBUMS:
+                raise SourceError("too many albums failed")
             detail = source.album(album_id)
         except NotFound:
             continue  # Taken down since the list was read.
+        except SourceError as error:
+            if in_a_row < FAILED_ALBUMS:
+                logger.warning("an album kept from last time: %s", error)
+            unread, in_a_row = unread + 1, in_a_row + 1
+            if known:
+                albums[album_id] = known
+            continue
+        in_a_row = 0
         images = [image for image in detail.get("images") or [] if isinstance(image, dict) and image.get("id")]
         albums[album_id] = {"summary": summary, "images": images, "checked": store.now()}
     fresh = {**catalog, "albums": albums, "updated": store.now()}
@@ -55,7 +70,7 @@ def refresh_catalog(source, catalog):
             logger.warning("%s kept from last time: %s", name, type(error).__name__)
     if _older_than(catalog.get("explored"), 24):
         fresh.update(_explore(source, catalog))
-    return fresh
+    return fresh, f"{unread} album{'' if unread == 1 else 's'} could not be read" if unread else ""
 
 
 def _heroes(source, known):
@@ -250,7 +265,7 @@ def run():
         source, problem = Source(), ""
         catalog, files = store.read_json("catalog.json", {}), store.read_json("files.json", {})
         try:
-            catalog = refresh_catalog(source, catalog)
+            catalog, problem = refresh_catalog(source, catalog)
             store.write_json("catalog.json", catalog)
         except (SourceError, NotFound) as error:
             problem = str(error) or type(error).__name__
