@@ -1062,28 +1062,10 @@ needs a GitHub secret.
    decrypt through Parameter Store.
 
    **Moving a token stored before January 2027.** It is still in Secrets
-   Manager, which charges for each secret. Releases keep working throughout:
-
-   1. Copy it with `./ops/multiplayer_store_token.sh --from-secrets-manager`.
-   2. Deploy the bootstrap stack (step 5). The change set should only
-      **Modify** `MultiplayerDeployRole`.
-   3. Check that the role may read it; this must print `allowed`:
-
-      ```bash
-      aws iam simulate-principal-policy --policy-source-arn \
-        arn:aws:iam::AWS_ACCOUNT_ID:role/ian-photography-github-production-multiplayer \
-        --action-names ssm:GetParameter --resource-arns \
-        arn:aws:ssm:us-west-2:AWS_ACCOUNT_ID:parameter/ian-photography/multiplayer/cloudflare-api-token \
-        --query 'EvaluationResults[].EvalDecision' --output text
-      ```
-
-   4. Delete the old secret. It can be restored for 30 days and costs nothing
-      meanwhile:
-
-      ```bash
-      aws secretsmanager delete-secret --region us-west-2 \
-        --secret-id ian-photography/multiplayer/cloudflare-api-token --recovery-window-in-days 30
-      ```
+   Manager, which charges for each secret. Run `./ops/multiplayer_token_move.sh`
+   once. It copies the token, asks before giving `MultiplayerDeployRole` access
+   to the new place, and deletes the old secret once the role can read it. The
+   secret can be restored for 30 days. Releases keep working throughout.
 
 5. **Deploy the updated CI bootstrap stack.** It adds the role
    `ian-photography-github-production-multiplayer` and the output
