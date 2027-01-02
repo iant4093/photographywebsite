@@ -153,7 +153,8 @@ def _advance(table, cognito, pool, subject, operation, context, request=None, ev
             if phase in {'pin', 'sync'}:
                 if 'page' not in pending:
                     args = {'ConsistentRead':True, 'Limit':25, 'ProjectionExpression':'albumId',
-                        'FilterExpression':Attr('ownerSub').eq(subject) | (Attr('ownerSub').not_exists() & Attr('ownerEmail').eq(old_email))}
+                        'FilterExpression':Attr('ownerSub').eq(subject) | (Attr('ownerSub').not_exists() & Attr('ownerEmail').eq(old_email))
+                            | Attr('trashedFrom.ownerSub').eq(subject)}
                     if pending.get('cursor'):
                         args['ExclusiveStartKey'] = pending['cursor']
                     page = table.scan(**args)
@@ -179,9 +180,18 @@ def _advance(table, cognito, pool, subject, operation, context, request=None, ev
                                 ConditionExpression='attribute_exists(albumId) AND attribute_not_exists(ownerSub) AND ownerEmail = :oldEmail',
                                 ExpressionAttributeValues={':subject':subject, ':oldEmail':old_email})
                         else:
-                            table.update_item(Key={'albumId':album_id}, UpdateExpression='SET ownerEmail = :newEmail',
-                                ConditionExpression='attribute_exists(albumId) AND ownerSub = :subject',
-                                ExpressionAttributeValues={':subject':subject, ':newEmail':new_email})
+                            values = {':subject':subject, ':newEmail':new_email}
+                            try:
+                                table.update_item(Key={'albumId':album_id}, UpdateExpression='SET ownerEmail = :newEmail',
+                                    ConditionExpression='attribute_exists(albumId) AND ownerSub = :subject',
+                                    ExpressionAttributeValues=values)
+                            except ClientError as error:
+                                if not _conditional_failure(error):
+                                    raise
+                                # An album in Recently deleted keeps its owner here.
+                                table.update_item(Key={'albumId':album_id}, UpdateExpression='SET trashedFrom.ownerEmail = :newEmail',
+                                    ConditionExpression='attribute_exists(albumId) AND trashedFrom.ownerSub = :subject',
+                                    ExpressionAttributeValues=values)
                             # Position and count are committed together. Repeating
                             # an interrupted write does not increment twice.
                             pending['updated'] += 1

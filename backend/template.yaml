@@ -3692,6 +3692,10 @@ Resources:
               Condition:
                 StringLike:
                   s3:prefix: albums/*
+            # Signs the cover address in the answer for albums that aren't public.
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub '${ImagesBucket.Arn}/albums/*'
             - Effect: Allow
               Action:
                 - s3:DeleteObject
