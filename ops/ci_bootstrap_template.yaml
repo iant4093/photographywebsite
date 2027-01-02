@@ -55,7 +55,7 @@ Parameters:
     Type: String
     Default: ian-photography/multiplayer/cloudflare-api-token
     AllowedValues: [ian-photography/multiplayer/cloudflare-api-token]
-    Description: Exact name of the scoped Cloudflare Workers deploy token, in Parameter Store (with a leading slash) and, until it is deleted, Secrets Manager.
+    Description: Exact Secrets Manager name holding the scoped Cloudflare Workers deploy token.
   ReleaseArtifactNoncurrentRetentionDays:
     Type: Number
     Default: 30
@@ -501,14 +501,6 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              # A standard SecureString parameter is free. It uses the
-              # AWS-managed aws/ssm key, whose key policy lets Parameter Store
-              # decrypt for this caller, so no kms:Decrypt grant is needed.
-              - Sid: ReadCloudflareTokenParameterOnly
-                Effect: Allow
-                Action: ssm:GetParameter
-                Resource: !Sub 'arn:${AWS::Partition}:ssm:us-west-2:${AWS::AccountId}:parameter/${MultiplayerTokenSecretName}'
-              # The token's first home, until that secret is deleted.
               # The owner creates the secret with the AWS-managed
               # aws/secretsmanager key (no customer-managed key charge), whose
               # key policy lets Secrets Manager decrypt for this caller, so no

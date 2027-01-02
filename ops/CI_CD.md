@@ -263,14 +263,14 @@ scope:
 | `VITE_COGNITO_CLIENT_ID` | Public Cognito app client ID. |
 | `VITE_TURNSTILE_SITE_KEY` | Public Turnstile site key, not the Turnstile secret. |
 | `VITE_MULTIPLAYER_URL` | Optional public `wss://<host>/room` URL of the museum room. Empty keeps multiplayer out of the build and skips `multiplayer-deploy`. Set it last ([owner setup](MULTIPLAYER.md#owner-setup)). |
-| `AWS_MULTIPLAYER_ROLE_ARN` | OIDC role that can read only the Cloudflare deploy token. |
+| `AWS_MULTIPLAYER_ROLE_ARN` | OIDC role that can read only the Cloudflare deploy token secret. |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID (32 hex characters; not a credential). |
 
 None of these is a credential. Do not put AWS access keys, Cognito tokens,
 Turnstile secrets, provider secrets, the Cloudflare API token, CloudFormation
 parameter values, or application data in GitHub. Cloudflare has no GitHub OIDC
-trust, so its scoped token lives in Parameter Store as the encrypted parameter
-`/ian-photography/multiplayer/cloudflare-api-token` and only the multiplayer
+trust, so its scoped token lives in Secrets Manager as
+`ian-photography/multiplayer/cloudflare-api-token` and only the multiplayer
 OIDC role can read it.
 
 Catalog, album, photo, and video counts are not deployment gates, and no
@@ -350,7 +350,7 @@ The roles are:
 | `ian-photography-github-production-execute` | Describe and execute `gha-*` change sets on the application stack. Creating change sets and direct stack updates are denied. |
 | `ian-photography-github-production-frontend` | Upload to and read the frontend bucket, and get and invalidate the frontend distribution. Object and bucket deletion, bucket ACL, policy, and public-access changes, and distribution updates are denied. |
 | `ian-photography-github-production-audit` | Drift detection on the audited stacks, home-Region GuardDuty and Security Hub reads, and frontend distribution and bucket configuration reads. All CloudFormation mutations are denied. |
-| `ian-photography-github-production-multiplayer` | `ssm:GetParameter` on exactly `/ian-photography/multiplayer/cloudflare-api-token`, and `secretsmanager:GetSecretValue` on the token's old secret until it is deleted. Every other secret read and every secret mutation are denied. It has no other AWS permission; the parameter uses the AWS-managed `aws/ssm` key, so no `kms:Decrypt` grant is needed. |
+| `ian-photography-github-production-multiplayer` | `secretsmanager:GetSecretValue` on exactly `ian-photography/multiplayer/cloudflare-api-token-??????` at stage `AWSCURRENT`. Reading any other secret and every secret mutation are denied. It has no other AWS permission; the secret uses the AWS-managed `aws/secretsmanager` key, so no `kms:Decrypt` grant is needed. |
 | `ian-website-release-storage-cleanup` | Read the application and bootstrap stacks, and list and delete object versions under `releases/`. |
 | `ian-photography-cloudformation-execution` | Assumed by CloudFormation for application stack changes. |
 
@@ -531,6 +531,12 @@ then execute it with `aws cloudformation execute-change-set`. If the provider
 does not exist yet, use `GitHubOidcProviderMode=create` and omit the existing
 ARN. The live stack uses `use-existing`.
 
+The stack remembers `ian-photography-cloudformation-execution` as its role, and
+that role may not change the GitHub roles. A change set that modifies one of
+them fails and leaves the stack in `UPDATE_ROLLBACK_FAILED`. Nothing has
+changed then; `aws cloudformation continue-update-rollback` with
+`--resources-to-skip` and that role's logical ID settles it.
+
 These resources use `DeletionPolicy: RetainExceptOnCreate` with
 `UpdateReplacePolicy: Retain`: the provider, the KMS key and alias, the
 versioned artifact bucket and its policy, the six GitHub roles (plan, execute,
@@ -567,11 +573,11 @@ Copy the stack outputs into the matching GitHub variables:
 | `AuditRoleArn` | `AWS_AUDIT_ROLE_ARN` |
 | `MultiplayerRoleArn` | `AWS_MULTIPLAYER_ROLE_ARN` |
 
-Add `--check-multiplayer-token` to the preflight to confirm the Cloudflare
-token parameter exists with the expected name, encryption, the AWS-managed key
-and the free tier. It reads metadata with `DescribeParameters` only, never the
-value. The template pins the name as the single-value
-`MultiplayerTokenSecretName` parameter.
+Add `--check-multiplayer-secret` to the preflight to confirm the Cloudflare
+token secret exists with the expected name, the AWS-managed key, and a current
+version. It reads metadata with `DescribeSecret` only, never the value. The
+template pins the secret name as the single-value `MultiplayerTokenSecretName`
+parameter.
 
 Set the remaining repository variables from the current account, Region,
 application stack, frontend bucket, and frontend distribution. Do not commit

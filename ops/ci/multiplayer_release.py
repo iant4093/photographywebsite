@@ -35,11 +35,7 @@ from urllib.parse import urlsplit, urlunsplit
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from ops.ci.aws_requests import client  # noqa: E402  (boto3 is imported lazily)
-PARAMETER_NAME = "/ian-photography/multiplayer/cloudflare-api-token"
-# The token's first home, read only until the parameter above exists and the
-# deploy role may read it. Remove this once the secret is deleted.
 SECRET_NAME = "ian-photography/multiplayer/cloudflare-api-token"
-NOT_MOVED_YET = ("ParameterNotFound", "AccessDeniedException")
 WORKER_NAME = "ian-photography-museum"
 BINDING = {"name": "MUSEUM_ROOM", "class_name": "MuseumRoom"}
 # Every bundled input must come from these repository roots; anything else
@@ -232,24 +228,15 @@ def scope(release: Path, url: str, *, refuse_protocol_downgrade: bool = False,
     return {"deploy_required": deployed != digest, "deployed_artifact": deployed, "artifact": digest}
 
 
-def read_token(region: str, *, client_factory=None) -> tuple[str, str]:
-    """(token, where it was read). Parameter Store is free; Secrets Manager charges for each secret."""
-    make = client_factory or client
+def read_token(secret_id: str, region: str, *, client_factory=None) -> str:
     try:
-        try:
-            value = make("ssm", region).get_parameter(Name=PARAMETER_NAME, WithDecryption=True)["Parameter"]["Value"]
-            source = "Parameter Store"
-        except Exception as error:  # noqa: BLE001 - only the two codes below fall back
-            code = (getattr(error, "response", None) or {}).get("Error", {}).get("Code")
-            if code not in NOT_MOVED_YET:
-                raise
-            value = make("secretsmanager", region).get_secret_value(SecretId=SECRET_NAME, VersionStage="AWSCURRENT").get("SecretString")
-            source = "Secrets Manager"
+        value = (client_factory or client)("secretsmanager", region).get_secret_value(SecretId=secret_id, VersionStage="AWSCURRENT")
     except Exception as error:  # noqa: BLE001 - provider errors may echo request context
         raise ReleaseError("the Cloudflare deploy token could not be read") from error
-    if not isinstance(value, str) or not TOKEN.fullmatch(value.strip()):
-        raise ReleaseError("the stored Cloudflare deploy token is not a single API token string")
-    return value.strip(), source
+    token = value.get("SecretString")
+    if not isinstance(token, str) or not TOKEN.fullmatch(token.strip()):
+        raise ReleaseError("the Cloudflare deploy token secret is not a single API token string")
+    return token.strip()
 
 
 def wrangler_environment(token: str, account_id: str, base: dict | None = None) -> dict:
@@ -276,7 +263,7 @@ def sign_in_settings(pool_id: str, client_id: str) -> list[str]:
     return ["--var", f"COGNITO_ISSUER:{issuer}", "--var", f"COGNITO_CLIENT_ID:{client_id}"]
 
 
-def deploy(release: Path, wrangler: Path, release_sha: str, account_id: str, *, user_pool_id: str, client_id: str,
+def deploy(release: Path, wrangler: Path, release_sha: str, account_id: str, *, user_pool_id: str, client_id: str, secret_id: str = SECRET_NAME,
            region: str = "us-west-2", client_factory=None, run=None, emit=print) -> int:
     if not SHA.fullmatch(release_sha):
         raise ReleaseError("release SHA must be exact")
@@ -286,8 +273,7 @@ def deploy(release: Path, wrangler: Path, release_sha: str, account_id: str, *, 
     if not wrangler.is_file():
         raise ReleaseError("the pinned Wrangler executable is missing; run npm ci in multiplayer/")
     digest = verified_digest(release)
-    token, source = read_token(region, client_factory=client_factory)
-    emit(f"Deploy token read from {source}.")
+    token = read_token(secret_id, region, client_factory=client_factory)
     with tempfile.TemporaryDirectory(prefix="multiplayer-deploy-") as work:
         workdir = Path(work)
         shutil.copytree(release / "bundle", workdir / "bundle")
