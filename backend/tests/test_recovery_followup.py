@@ -1,6 +1,5 @@
 """Stateful regressions for interrupted provider work and storage cutovers."""
 from contextlib import ExitStack
-from copy import deepcopy
 import json
 import os
 import unittest

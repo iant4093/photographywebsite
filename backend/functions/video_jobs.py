@@ -12,7 +12,6 @@ them alone to a video already on the current ladder. Frames are advertised
 once their job is accepted: a frame that is not written yet only means the
 player shows no picture for that moment.
 """
-import hashlib
 import logging
 import os
 import time

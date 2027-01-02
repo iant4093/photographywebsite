@@ -1,6 +1,6 @@
 import json
 import os
-from unittest.mock import Mock, mock_open, patch
+from unittest.mock import Mock, patch
 import unittest
 
 import test_support  # noqa: F401
@@ -38,18 +38,8 @@ class GoogleCredentialTests(unittest.TestCase):
         ), self.assertRaises(RuntimeError):
             google_drive_sync._credential_payload()
 
-    def test_legacy_file_requires_explicit_opt_in(self):
-        with patch.dict(
-            os.environ,
-            {"GOOGLE_OAUTH_PARAMETER": "", "ALLOW_LEGACY_GOOGLE_CREDENTIAL_FILE": "true"},
-        ), patch("builtins.open", mock_open(read_data='{"refresh_token":"legacy"}')) as handle:
-            self.assertEqual(google_drive_sync._credential_payload()["refresh_token"], "legacy")
-        handle.assert_called_once_with("google_oauth_token.json", "r", encoding="utf-8")
-
-        with patch.dict(
-            os.environ,
-            {"GOOGLE_OAUTH_PARAMETER": "", "ALLOW_LEGACY_GOOGLE_CREDENTIAL_FILE": "false"},
-        ), self.assertRaises(RuntimeError):
+    def test_missing_credential_parameter_fails_closed(self):
+        with patch.dict(os.environ, {"GOOGLE_OAUTH_PARAMETER": ""}), self.assertRaises(RuntimeError):
             google_drive_sync._credential_payload()
 
     def test_all_supported_credential_shapes_and_unsupported_shape(self):

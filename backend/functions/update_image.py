@@ -13,7 +13,7 @@ from media_mutation import album_lease, enabled as mutation_protocol_enabled, Me
 from audit_helpers import actor_context, emit_audit_event
 from album_media_store import deactivate_album_media, update_album_media, mutation_expression, finish_media_sync
 from auth_helpers import require_admin
-from cache_invalidation import request_public_api_invalidation, invalidate_album_media
+from cache_invalidation import request_public_api_invalidation
 from deletion_helpers import DeletionTooLargeError, delete_keys_all_versions, preflight_deletion
 from dynamodb_helpers import AlbumManifestTooLarge, ensure_album_item_budget, estimated_item_bytes
 from media_access import media_id_for_key, serialize_images, tag_keys_visibility, validate_album_media_key

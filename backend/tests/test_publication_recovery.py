@@ -61,7 +61,6 @@ class PublicationRecoveryTests(unittest.TestCase):
         self.stack.enter_context(patch.dict(os.environ, {"CACHE_INVALIDATION_QUEUE_URL": "queue", "ALBUM_WORK_QUEUE_URL": "queue"}))
         self.stack.enter_context(patch.object(visibility_change, "advance_media_revocation", return_value=True))
         self.stack.enter_context(patch.object(visibility_change, "prepare_media_revocation", return_value={"id": "synthetic"}))
-        self.stack.enter_context(patch.object(update_image, "invalidate_album_media", return_value=True))
         for module in (add_images, update_image, update_album, upload_followup):
             for name in ("request_public_api_invalidation", "request_random_photo_pool_refresh", "request_hover_preview_refresh", "_sync_drive_folder"):
                 if hasattr(module, name): self.stack.enter_context(patch.object(module, name, return_value=True))

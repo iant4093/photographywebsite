@@ -4,7 +4,7 @@ import os
 
 import boto3
 
-from media_access import bucket_name, canonical_album_prefix, normalize_object_key
+from media_access import bucket_name, normalize_object_key
 
 
 s3 = boto3.client("s3")

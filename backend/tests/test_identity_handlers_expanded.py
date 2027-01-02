@@ -2,7 +2,7 @@ import datetime
 import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, patch
 
 from test_support import response_body
 

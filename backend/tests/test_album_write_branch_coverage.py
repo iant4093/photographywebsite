@@ -1,7 +1,6 @@
 import json
 import os
 import unittest
-from copy import deepcopy
 from decimal import Decimal
 from unittest.mock import Mock, patch
 

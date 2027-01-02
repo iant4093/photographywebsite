@@ -1,10 +1,8 @@
-import datetime
-import io
 import json
 import os
 import unittest
 from decimal import Decimal
-from unittest.mock import MagicMock, Mock, call, patch
+from unittest.mock import Mock, patch
 
 from botocore.exceptions import ClientError
 
