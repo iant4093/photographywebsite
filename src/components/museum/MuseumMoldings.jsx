@@ -108,6 +108,22 @@ export function MoldingBatch({ geometry, items, color = '#bbae99', capacity }) {
     return <instancedMesh ref={mesh} args={[shape, MOLDING_MATERIAL, count]} renderOrder={-1} dispose={null} />
 }
 
+// Each piece in full, plain (from `reach` metres on) or not at all.
+// (Hundreds of them, in every frame: no square roots.)
+function chooseVersions(mesh, pieces, { x, z }, reach, sight) {
+    const [stays, comes] = [(reach + 0.7) ** 2, (reach - 0.7) ** 2]
+    for (const piece of pieces) {
+        const was = piece.side
+        const across = Math.max(0, Math.abs(piece.x - x) - piece.rx)
+        const along = Math.max(0, Math.abs(piece.z - z) - piece.rz)
+        const side = sight?.hides(piece) ? 0 : across * across + along * along > (was === 1 ? stays : comes) ? 2 : 1
+        if (side === was) continue
+        piece.side = side
+        if (!side || !was) mesh.setVisibleAt(piece.id, side > 0)
+        if (side && piece.far !== piece.near) mesh.setGeometryIdAt(piece.id, side === 2 ? piece.far : piece.near)
+    }
+}
+
 // One BatchedMesh per hall, gallery or album wing: every moulding profile in
 // a single multi-draw. Instance slots grow as items appear (album bays build
 // progressively) and surplus slots are hidden, never reallocated.
@@ -115,7 +131,7 @@ function BatchedMoldings({ name, parts, sight = null }) {
     const group = useRef(null)
     const batch = useRef(null)
     // Every piece's place, and how it is drawn: 0 not at all, 1 in full (as all begin), 2 plainly.
-    const placed = useRef({ pieces: [], sides: new Map() })
+    const placed = useRef([])
     const spec = JSON.stringify(parts.map(part => [part.geometry, Math.max(1, part.capacity ?? part.items.length)]))
     // Created and disposed in one effect, so a remount (or StrictMode's
     // double run) never reuses a disposed mesh.
@@ -167,7 +183,7 @@ function BatchedMoldings({ name, parts, sight = null }) {
         // Where each piece is and how far it reaches (its own box, turned and
         // stretched), so that a long one is only plain or gone when all of it is.
         const plain = Object.fromEntries(parts.map(({ geometry }) => [geometry, ids[`${geometry}*`]]))
-        placed.current = { sides: new Map(), pieces: parts.flatMap(({ geometry, items }, index) => {
+        placed.current = parts.flatMap(({ geometry, items }, index) => {
             const shape = batchGeometry(geometry)
             if (!shape.boundingBox) shape.computeBoundingBox()
             const { min, max } = shape.boundingBox
@@ -175,28 +191,17 @@ function BatchedMoldings({ name, parts, sight = null }) {
             const [cx, cy, cz] = [(max.x + min.x) / 2, (max.y + min.y) / 2, (max.z + min.z) / 2]
             return items.map((item, slot) => {
                 const m = museumMoldingMatrix(item, matrix).elements
-                return { id: slots[index][slot], near: ids[geometry], far: plain[geometry] ?? ids[geometry],
+                return { id: slots[index][slot], side: 1, near: ids[geometry], far: plain[geometry] ?? ids[geometry],
                     x: m[0] * cx + m[4] * cy + m[8] * cz + m[12], z: m[2] * cx + m[6] * cy + m[10] * cz + m[14],
                     rx: Math.abs(m[0]) * hx + Math.abs(m[4]) * hy + Math.abs(m[8]) * hz, rz: Math.abs(m[2]) * hx + Math.abs(m[6]) * hy + Math.abs(m[10]) * hz,
                     under: m[1] * cx + m[5] * cy + m[9] * cz + m[13] - Math.abs(m[1]) * hx - Math.abs(m[5]) * hy - Math.abs(m[9]) * hz }
             })
-        }) }
+        })
     }, [parts, spec])
     useWorldFrame(({ camera }) => {
         if (!batch.current) return
-        const { pieces, sides } = placed.current
-        const { x, z } = camera.position
         sight?.look(camera)
-        const reach = museumTouch() ? 5 : 17
-        for (const piece of pieces) {
-            const away = Math.hypot(Math.max(0, Math.abs(piece.x - x) - piece.rx), Math.max(0, Math.abs(piece.z - z) - piece.rz))
-            const was = sides.get(piece.id) ?? 1
-            const side = sight?.hides(piece) ? 0 : away > reach + (was === 1 ? 0.7 : -0.7) ? 2 : 1
-            if (side === was) continue
-            sides.set(piece.id, side)
-            if (!side || !was) batch.current.mesh.setVisibleAt(piece.id, side > 0)
-            if (side && piece.far !== piece.near) batch.current.mesh.setGeometryIdAt(piece.id, side === 2 ? piece.far : piece.near)
-        }
+        chooseVersions(batch.current.mesh, placed.current, camera.position, museumTouch() ? 5 : 17, sight)
     })
     return <group ref={group} />
 }
