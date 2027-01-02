@@ -217,15 +217,15 @@ stage = processed["Resources"]["ApiStage"]["Properties"]
 assert stage["DefaultRouteSettings"]["DetailedMetricsEnabled"] is False
 throttles = stage["RouteSettings"]
 expected_throttles = {
-    "POST /login": (2, 10),
-    "POST /login/challenge": (2, 10),
-    "POST /contact": (2, 10),
-    "POST /albums/{albumId}/zip": (5, 20),
-    "POST /shared/{shareCode}/zip": (5, 20),
-    "POST /albums/{albumId}/download-url": (5, 20),
-    "POST /shared/{shareCode}/download-url": (5, 20),
-    "POST /albums/{albumId}/original-comparison": (5, 20),
-    "POST /shared/{shareCode}/original-comparison": (5, 20),
+    "POST /login": (20, 40),
+    "POST /login/challenge": (20, 40),
+    "POST /contact": (20, 40),
+    "POST /albums/{albumId}/zip": (20, 40),
+    "POST /shared/{shareCode}/zip": (20, 40),
+    "POST /albums/{albumId}/download-url": (20, 40),
+    "POST /shared/{shareCode}/download-url": (20, 40),
+    "POST /albums/{albumId}/original-comparison": (20, 40),
+    "POST /shared/{shareCode}/original-comparison": (20, 40),
     "POST /analytics/events": (10, 25),
     "GET /public/explore": (5, 15),
 }
