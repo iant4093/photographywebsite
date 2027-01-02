@@ -3,13 +3,12 @@ import os
 from unittest.mock import Mock, mock_open, patch
 import unittest
 
-from test_support import DEFAULT_ENV
+import test_support  # noqa: F401
 
 import google_drive_sync
 
 
 ALBUM_ID = "11111111-1111-4111-8111-111111111111"
-RAW_KEY = f"albums/{ALBUM_ID}/original/photo.jpg"
 
 
 class GoogleCredentialTests(unittest.TestCase):
@@ -132,293 +131,41 @@ class GoogleDriveProviderHelperTests(unittest.TestCase):
         )
         self.assertIn("appProperties has", files.list.call_args.kwargs["q"])
 
-    def test_existing_legacy_album_folder_is_moved_and_given_stable_identity(self):
+    def test_album_folder_is_found_by_its_stable_identity_only(self):
         service = Mock()
-        files = service.files.return_value
-        files.list.return_value.execute.side_effect = [
-            {"files": []},
-            {"files": []},
-            {"files": [{"id": "legacy", "name": "Album", "parents": ["photos"]}]},
-        ]
-        files.update.return_value.execute.return_value = {"id": "legacy", "parents": ["category"]}
-
-        result = google_drive_sync.find_or_create_album_folder(
-            service,
-            ALBUM_ID,
-            "Album",
-            "photos",
-            "category",
-        )
-
-        self.assertEqual(result, "legacy")
-        files.update.assert_called_once_with(
-            fileId="legacy",
-            body={
-                "name": "Album",
-                "appProperties": {
-                    google_drive_sync.APP_KIND_KEY: "album",
-                    google_drive_sync.APP_ALBUM_ID_KEY: ALBUM_ID,
-                },
-            },
-            fields="id,parents",
-            supportsAllDrives=True,
-            addParents="category",
-            removeParents="photos",
-        )
-
-    def test_album_identity_prevents_duplicate_folders_and_handles_renames(self):
-        service = Mock()
-        files = service.files.return_value
-        files.list.return_value.execute.return_value = {
-            "files": [{"id": "identified", "name": "Old title", "parents": ["old-category"]}]
-        }
-        files.update.return_value.execute.return_value = {"id": "identified", "parents": ["new-category"]}
-
-        result = google_drive_sync.find_or_create_album_folder(
-            service,
-            ALBUM_ID,
-            "New title",
-            "photos",
-            "new-category",
-        )
-
-        self.assertEqual(result, "identified")
-        files.create.assert_not_called()
-        self.assertEqual(files.update.call_args.kwargs["addParents"], "new-category")
-        self.assertEqual(files.update.call_args.kwargs["removeParents"], "old-category")
-
-    def test_existing_file_lookup(self):
-        service = Mock()
-        files = service.files.return_value
-        files.list.return_value.execute.return_value = {"files": [{"id": "file"}]}
-        self.assertEqual(google_drive_sync._existing_file_id(service, "a.jpg", "folder"), "file")
-        files.list.return_value.execute.return_value = {}
-        self.assertIsNone(google_drive_sync._existing_file_id(service, "a.jpg", "folder"))
+        listed = service.files.return_value.list.return_value.execute
+        listed.return_value = {"files": [{"id": "identified", "name": "Old title"}]}
+        self.assertEqual(google_drive_sync._album_folder_by_id(service, ALBUM_ID)["id"], "identified")
+        self.assertIn(ALBUM_ID, service.files.return_value.list.call_args.kwargs["q"])
+        listed.return_value = {}
+        self.assertIsNone(google_drive_sync._album_folder_by_id(service, ALBUM_ID))
+        listed.return_value = {"files": [{"id": "one"}, {"id": "two"}]}
+        with self.assertRaisesRegex(RuntimeError, "duplicate"):
+            google_drive_sync._album_folder_by_id(service, ALBUM_ID)
 
 
 class GoogleDriveHandlerTests(unittest.TestCase):
-    def setUp(self):
-        self.album = {
-            "albumId": ALBUM_ID,
-            "status": "active",
-            "backupToGoogleDrive": True,
-            "type": "photo",
-            "title": "Album",
-            "category": "Portraits",
-        }
-        self.event = {
-            "albumType": "photo",
-            "albumId": ALBUM_ID,
-            "albumTitle": "Album",
-            "bucket": DEFAULT_ENV["IMAGES_BUCKET"],
-            "keys": [RAW_KEY],
-        }
-
-    def test_destination_and_album_eligibility_fail_closed(self):
-        with patch.dict(os.environ, {"GOOGLE_DRIVE_FOLDER_ID": ""}):
-            with self.assertRaises(RuntimeError):
-                google_drive_sync.handler(self.event, None)
-        for record in (
-            None,
-            {**self.album, "status": "pending"},
-            {**self.album, "backupToGoogleDrive": False},
-        ):
-            table = Mock()
-            table.get_item.return_value = {"Item": record} if record else {}
-            with self.subTest(record=record), patch.dict(
-                os.environ, {"GOOGLE_DRIVE_FOLDER_ID": "root"}
-            ), patch.object(google_drive_sync, "table", table), self.assertRaises(
-                google_drive_sync.ValidationError
-            ):
-                google_drive_sync.handler(self.event, None)
-
-    def test_unexpected_bucket_is_rejected_before_drive_provider(self):
-        table = Mock()
-        table.get_item.return_value = {"Item": self.album}
-        event = {**self.event, "bucket": "attacker-bucket"}
-        with patch.dict(os.environ, {"GOOGLE_DRIVE_FOLDER_ID": "root"}), patch.object(
-            google_drive_sync, "table", table
-        ), patch.object(google_drive_sync, "get_drive_service") as drive, self.assertRaises(
-            google_drive_sync.ValidationError
-        ):
-            google_drive_sync.handler(event, None)
+    def test_missing_state_table_fails_closed(self):
+        with patch.dict(os.environ, {"DRIVE_BACKUP_STATE_TABLE": ""}), patch.object(
+            google_drive_sync, "get_drive_service"
+        ) as drive, self.assertRaisesRegex(RuntimeError, "not configured"):
+            google_drive_sync.handler({"albumId": ALBUM_ID}, None)
         drive.assert_not_called()
 
-    def _temporary_file(self, name="/tmp/fake-drive-photo.jpg"):
-        handle = Mock()
-        handle.name = name
-        handle.__enter__ = Mock(return_value=handle)
-        handle.__exit__ = Mock(return_value=False)
-        return handle
+    def test_old_invocations_queue_a_durable_retry_for_active_albums_only(self):
+        import drive_backup_jobs
 
-    def test_new_file_upload_chunks_and_cleans_temporary_path(self):
-        table = Mock()
-        table.get_item.return_value = {"Item": self.album}
-        s3 = Mock()
-        s3.head_object.return_value = {"ContentType": "image/jpeg"}
-        service = Mock()
-        request = Mock()
-        request.next_chunk.side_effect = [(None, None), (None, {"id": "uploaded"})]
-        service.files.return_value.create.return_value = request
-        temporary = self._temporary_file()
-        with patch.dict(os.environ, {"GOOGLE_DRIVE_FOLDER_ID": "root"}), patch.object(
-            google_drive_sync, "table", table
-        ), patch.object(google_drive_sync, "s3", s3), patch.object(
-            google_drive_sync, "get_drive_service", return_value=service
-        ), patch.object(
-            google_drive_sync, "find_or_create_folder", side_effect=["photos", "category"]
-        ) as folder, patch.object(
-            google_drive_sync, "find_or_create_album_folder", return_value="album"
-        ) as album_folder, patch.object(
-            google_drive_sync, "_existing_file_id", return_value=None
-        ), patch.object(
-            google_drive_sync.tempfile, "NamedTemporaryFile", return_value=temporary
-        ), patch.object(
-            google_drive_sync, "MediaFileUpload", return_value="media"
-        ) as media, patch.object(
-            google_drive_sync.os.path, "exists", return_value=True
-        ), patch.object(
-            google_drive_sync.os, "remove"
-        ) as remove:
-            result = google_drive_sync.handler(self.event, None)
-        self.assertEqual(result, {"status": "success", "uploadedCount": 1})
-        self.assertEqual(folder.call_args_list[0].args, (service, "Photos", "root"))
-        self.assertEqual(
-            folder.call_args_list[1].args,
-            (service, "Portraits", "photos"),
-        )
-        self.assertEqual(
-            folder.call_args_list[1].kwargs,
-            {"app_properties": {google_drive_sync.APP_KIND_KEY: "category"}},
-        )
-        album_folder.assert_called_once_with(
-            service,
-            ALBUM_ID,
-            "Album",
-            "photos",
-            "category",
-        )
-        s3.download_file.assert_called_once_with(DEFAULT_ENV["IMAGES_BUCKET"], RAW_KEY, temporary.name)
-        self.assertEqual(media.call_args.kwargs["mimetype"], "image/jpeg")
-        self.assertTrue(media.call_args.kwargs["resumable"])
-        self.assertEqual(request.next_chunk.call_count, 2)
-        remove.assert_called_once_with(temporary.name)
-
-    def test_existing_video_file_is_updated_and_missing_temp_is_not_removed(self):
-        album = {**self.album, "albumId": ALBUM_ID, "type": "video"}
-        table = Mock()
-        table.get_item.return_value = {"Item": album}
-        service = Mock()
-        request = Mock()
-        request.next_chunk.return_value = (None, {"id": "updated"})
-        service.files.return_value.update.return_value = request
-        temporary = self._temporary_file("/tmp/video.mp4")
-        event = {**self.event, "albumType": "video"}
-        with patch.dict(os.environ, {"GOOGLE_DRIVE_FOLDER_ID": "root"}), patch.object(
-            google_drive_sync, "table", table
-        ), patch.object(google_drive_sync, "s3", Mock(head_object=Mock(return_value={}))), patch.object(
-            google_drive_sync, "get_drive_service", return_value=service
-        ), patch.object(
-            google_drive_sync, "find_or_create_folder", side_effect=["videos", "category"]
-        ) as folder, patch.object(
-            google_drive_sync, "find_or_create_album_folder", return_value="album"
-        ), patch.object(
-            google_drive_sync, "_existing_file_id", return_value="existing"
-        ), patch.object(
-            google_drive_sync.tempfile, "NamedTemporaryFile", return_value=temporary
-        ), patch.object(google_drive_sync, "MediaFileUpload", return_value="media"), patch.object(
-            google_drive_sync.os.path, "exists", return_value=False
-        ), patch.object(google_drive_sync.os, "remove") as remove:
-            result = google_drive_sync.handler(event, None)
-        self.assertEqual(result["uploadedCount"], 1)
-        self.assertEqual(folder.call_args_list[0].args[1], "Videos")
-        service.files.return_value.update.assert_called_once_with(
-            fileId="existing", media_body="media", fields="id"
-        )
-        remove.assert_not_called()
-
-    def test_provider_failure_after_temp_creation_still_cleans_up(self):
-        table = Mock()
-        table.get_item.return_value = {"Item": self.album}
-        s3 = Mock()
-        s3.head_object.return_value = {}
-        s3.download_file.side_effect = RuntimeError("provider failure")
-        temporary = self._temporary_file()
-        with patch.dict(os.environ, {"GOOGLE_DRIVE_FOLDER_ID": "root"}), patch.object(
-            google_drive_sync, "table", table
-        ), patch.object(google_drive_sync, "s3", s3), patch.object(
-            google_drive_sync, "get_drive_service", return_value=Mock()
-        ), patch.object(
-            google_drive_sync, "find_or_create_folder", side_effect=["photos", "category"]
-        ), patch.object(
-            google_drive_sync, "find_or_create_album_folder", return_value="album"
-        ), patch.object(
-            google_drive_sync.tempfile, "NamedTemporaryFile", return_value=temporary
-        ), patch.object(
-            google_drive_sync.os.path, "exists", return_value=True
-        ), patch.object(google_drive_sync.os, "remove") as remove, self.assertRaisesRegex(
-            RuntimeError, "provider failure"
-        ):
-            google_drive_sync.handler(self.event, None)
-        remove.assert_called_once_with(temporary.name)
-
-    def test_empty_key_list_reconciles_folders_without_uploading(self):
-        table = Mock()
-        table.get_item.return_value = {"Item": self.album}
-        service = Mock()
-        event = {**self.event, "keys": []}
-        with patch.dict(os.environ, {"GOOGLE_DRIVE_FOLDER_ID": "root"}), patch.object(
-            google_drive_sync, "table", table
-        ), patch.object(
-            google_drive_sync, "get_drive_service", return_value=service
-        ), patch.object(
-            google_drive_sync, "find_or_create_folder", side_effect=["photos", "category"]
-        ), patch.object(
-            google_drive_sync, "find_or_create_album_folder", return_value="album"
-        ) as album_folder, patch.object(google_drive_sync, "s3") as s3:
-            result = google_drive_sync.handler(event, None)
-        self.assertEqual(result, {"status": "success", "uploadedCount": 0})
-        album_folder.assert_called_once()
-        s3.head_object.assert_not_called()
-
-    def test_opted_out_legacy_album_only_reconciles_an_identified_folder(self):
-        table = Mock()
-        table.get_item.return_value = {
-            "Item": {**self.album, "backupToGoogleDrive": False}
-        }
-        service = Mock()
-        event = {**self.event, "keys": []}
-        with patch.dict(os.environ, {"GOOGLE_DRIVE_FOLDER_ID": "root"}), patch.object(
-            google_drive_sync, "table", table
-        ), patch.object(
-            google_drive_sync, "get_drive_service", return_value=service
-        ), patch.object(
-            google_drive_sync, "_album_folder_by_id", return_value=None
-        ), patch.object(
-            google_drive_sync, "find_or_create_folder"
-        ) as folder:
-            result = google_drive_sync.handler(event, None)
-        self.assertEqual(
-            result,
-            {"status": "success", "uploadedCount": 0, "folderReconciled": False},
-        )
-        folder.assert_not_called()
-
-        identified = {"id": "legacy", "parents": ["photos"]}
-        with patch.dict(os.environ, {"GOOGLE_DRIVE_FOLDER_ID": "root"}), patch.object(
-            google_drive_sync, "table", table
-        ), patch.object(
-            google_drive_sync, "get_drive_service", return_value=service
-        ), patch.object(
-            google_drive_sync, "_album_folder_by_id", return_value=identified
-        ), patch.object(
-            google_drive_sync, "find_or_create_folder", side_effect=["photos", "category"]
-        ), patch.object(
-            google_drive_sync, "find_or_create_album_folder", return_value="legacy"
-        ) as album_folder:
-            result = google_drive_sync.handler(event, None)
-        self.assertEqual(result, {"status": "success", "uploadedCount": 0})
-        album_folder.assert_called_once()
+        for status, queued in (("active", 1), ("deleting", 0)):
+            album = {"albumId": ALBUM_ID, "status": status}
+            table = Mock()
+            table.get_item.return_value = {"Item": album}
+            with self.subTest(status=status), patch.dict(
+                os.environ, {"DRIVE_BACKUP_STATE_TABLE": "drive-state-test"}
+            ), patch.object(google_drive_sync, "table", table), patch.object(
+                drive_backup_jobs, "enqueue_retry"
+            ) as retry:
+                self.assertEqual(google_drive_sync.handler({"albumId": ALBUM_ID}, None), {"status": "queued"})
+            self.assertEqual(retry.call_count, queued)
 
 
 if __name__ == "__main__":
