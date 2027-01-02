@@ -404,7 +404,7 @@ describe('ManageAlbums', () => {
     await chooseAction('Renamed elsewhere', 'Edit details')
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit details' })).toBeNull())
-    expect(screen.getByText('Album updated.')).toBeInTheDocument()
+    expect(screen.getAllByText('Album updated.')).toHaveLength(2)
     expect(api.updateAlbum).toHaveBeenCalledTimes(1)
   })
 
@@ -900,6 +900,24 @@ describe('ManageAlbums', () => {
     await waitFor(() => expect(screen.queryByDisplayValue('Loose edit')).toBeNull())
     expect(await screen.findByText('Add more photos')).toBeInTheDocument()
     expect(api.updateAlbum).not.toHaveBeenCalled()
+  })
+
+  it('locks the thumbnail sliders while added videos upload', async () => {
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:film'), revokeObjectURL: vi.fn() })
+    let fail
+    media.processVideo.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+    const { container } = mounted('/admin/albums?type=video')
+    await chooseAction('Film', 'Add or remove videos')
+    await screen.findByText('Add more videos')
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['film'], 'clip.mp4', { type: 'video/mp4' })] } })
+    const range = await screen.findByRole('slider')
+    fireEvent.change(range, { target: { value: '4' } })
+    expect(range).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Add', exact: true }))
+    await waitFor(() => expect(media.processVideo).toHaveBeenCalledWith(expect.any(File), 4, expect.anything()))
+    expect(range).toBeDisabled()
+    await act(async () => fail(new Error('Could not read the video')))
+    await waitFor(() => expect(range).toBeEnabled())
   })
 
   it('guards leaving the page while photos are uploading', async () => {

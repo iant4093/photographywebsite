@@ -74,8 +74,9 @@ export function SelectedFiles({ heading, summary, children }) {
     )
 }
 
-// Picks the poster frame for one video, in whole seconds.
-export function VideoThumbnailScrubber({ file, time, onTimeChange }) {
+// Picks the poster frame for one video, in whole seconds. The time is read when
+// the upload starts, so the slider is locked from then on.
+export function VideoThumbnailScrubber({ file, time, onTimeChange, disabled = false }) {
     const videoRef = useRef(null)
     const [duration, setDuration] = useState(0)
     const url = useMemo(() => URL.createObjectURL(file), [file])
@@ -117,6 +118,7 @@ export function VideoThumbnailScrubber({ file, time, onTimeChange }) {
                         step="1"
                         value={time}
                         onChange={handleChange}
+                        disabled={disabled}
                         aria-label={`Thumbnail time for ${file.name}`}
                         aria-valuetext={`${time} seconds`}
                     />

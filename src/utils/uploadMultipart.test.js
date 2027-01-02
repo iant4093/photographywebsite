@@ -105,7 +105,7 @@ describe('multipart video uploads', () => {
             }
         }
         vi.stubGlobal('XMLHttpRequest', CountedXHR)
-        statusFor = url => { answered += 1; return url.startsWith('https://broken.test') ? 400 : 200 }
+        statusFor = url => { answered += 1; return new URL(url).hostname === 'broken.test' ? 400 : 200 }
         const upload = (host = 's3.test') => {
             const file = new File(['abcdefghijklmnopqrstuvwxy'], 'render.mp4', { type: 'video/mp4' })
             const signParts = async numbers => ({ expiresIn: 300, parts: numbers.map(partNumber => ({ partNumber, uploadUrl: `https://${host}/${partNumber}?g=1` })) })
