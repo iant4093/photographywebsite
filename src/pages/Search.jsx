@@ -154,7 +154,7 @@ export default function Search() {
         album,
         timestamp: albumTimestamp(album),
         year: albumYear(album),
-        terms: [album.title, album.description, album.category].map(normalizeSearchValue),
+        text: [album.title, album.description, album.category].map(normalizeSearchValue).join('\n'),
     })), [albums])
     const categories = useMemo(() => [...new Set(
         albums.map((album) => album.category || 'Uncategorized'),
@@ -184,15 +184,15 @@ export default function Search() {
     }), [searchIndex, sort])
 
     const results = useMemo(() => {
-        const needle = normalizeSearchValue(resultQuery)
+        // Every word must appear, in any order and in any of the three texts.
+        const words = normalizeSearchValue(resultQuery).split(/\s+/).filter(Boolean)
         return orderedIndex
-            .filter(({ album, year: indexedYear, terms }) => {
+            .filter(({ album, year: indexedYear, text }) => {
                 if (type === 'video' && album.type !== 'video') return false
                 if (type === 'photo' && album.type === 'video') return false
                 if (category !== 'all' && (album.category || 'Uncategorized') !== category) return false
                 if (year !== 'all' && indexedYear !== year) return false
-                if (!needle) return true
-                return terms.some((value) => value.includes(needle))
+                return words.every((word) => text.includes(word))
             })
             .map(item => item.album)
     }, [orderedIndex, category, resultQuery, type, year])

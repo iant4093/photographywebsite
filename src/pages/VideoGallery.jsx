@@ -10,6 +10,7 @@ import { takeVideoNavigation } from '../utils/lightboxNavigation'
 import AlbumQrCode from '../components/AlbumQrCode'
 import AlbumHeader from '../components/AlbumHeader'
 import AlbumShareButton from '../components/AlbumShareButton'
+import AlbumTitle from '../components/AlbumTitle'
 import ExploreMoreAlbums from '../components/ExploreMoreAlbums'
 import {
     mediaFileName,
@@ -357,6 +358,7 @@ function VideoGalleryContent({ albumId }) {
                 })}
             </div>
 
+            <AlbumTitle album={album} />
             <ExploreMoreAlbums album={album} mediaType="video" />
 
             {/* Video Lightbox Player */}

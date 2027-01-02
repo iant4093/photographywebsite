@@ -115,6 +115,7 @@ describe('AlbumGallery', () => {
     api.fetchAlbumsPage.mockResolvedValue({ items: [currentAlbum, relatedAlbum], nextCursor: null })
     gallery(<AlbumGallery />, '/album/a1?photo=two')
     await screen.findByRole('dialog', { name: 'Photo viewer for Wild Album' })
+    expect(document.title).toBe('Wild Album — Ian Truong Photography')
     fireEvent.click(screen.getByRole('button', { name: 'Close photo viewer' }))
 
     const relatedLink = await screen.findByRole('link', { name: /More Wildlife/ })
@@ -123,6 +124,7 @@ describe('AlbumGallery', () => {
     fireEvent.click(relatedLink)
 
     expect(await screen.findByRole('heading', { name: 'More Wildlife', level: 1 })).toBeInTheDocument()
+    expect(document.title).toBe('More Wildlife — Ian Truong Photography')
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(api.fetchAlbumForViewing).toHaveBeenCalledWith('a2', auth.getIdToken, expect.objectContaining({ signal: expect.any(AbortSignal) }))
   })
@@ -414,6 +416,7 @@ describe('VideoGallery', () => {
     fireEvent.click(await screen.findByRole('link', { name: /More Films/ }))
 
     expect(await screen.findByRole('heading', { name: 'More Films', level: 1 })).toBeInTheDocument()
+    expect(document.title).toBe('More Films — Ian Truong Photography')
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 

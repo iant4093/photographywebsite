@@ -99,6 +99,16 @@ describe('Search', () => {
         })
     })
 
+    it.each([
+        ['madrid streets', ['Streets of Madrid']],
+        ['walk madrid 2026', ['Streets of Madrid']],
+        ['wildlife bird', ['Finley Birds', 'Bird in Flight']],
+        ['madrid bird', []],
+    ])('finds the words of "%s" in any order', (words, titles) => {
+        renderSearch(`/search?q=${encodeURIComponent(words)}`)
+        expect(screen.queryAllByTestId('search-result').map((link) => link.textContent)).toEqual(titles)
+    })
+
     it('searches the complete archive and keeps shareable filters in the URL', async () => {
         renderSearch('/search?q=bird&type=photo')
 

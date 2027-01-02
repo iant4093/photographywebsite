@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { Link, MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const hlsInstances = []
@@ -277,6 +277,33 @@ describe('navigation and metadata', () => {
     routed(<DocumentMetadata />, undefined, '/videos')
     expect(document.querySelectorAll('link[rel="canonical"]')).toHaveLength(1)
     expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute('href', 'https://iantruongphotography.com/videos')
+  })
+
+  it.each([
+    ['/', 'Ian Truong Photography'],
+    ['/videos', 'Videos | Ian Truong Photography'],
+    ['/explore/lenses', 'Lens Explorer | Ian Truong Photography'],
+    ['/explore/immersive-gallery', 'Ian Truong Photography'],
+    ['/sections/photo/Night%20Sky', 'Night Sky Photos | Ian Truong Photography'],
+    ['/sections/video/Films', 'Films Videos | Ian Truong Photography'],
+    ['/sections/photo/%E0%A4%A', 'Ian Truong Photography'],
+    ['/sharedalbum/private-code', 'Shared Album | Ian Truong Photography'],
+    ['/admin/users', 'Admin | Ian Truong Photography'],
+    ['/constructor', 'Ian Truong Photography'],
+  ])('names the tab for %s', (path, title) => {
+    document.title = 'Before'
+    routed(<DocumentMetadata />, undefined, path)
+    expect(document.title).toBe(title)
+  })
+
+  it('keeps the name the server gave an album page until the visitor moves on', () => {
+    document.title = 'Prague — Ian Truong Photography'
+    routed(<><DocumentMetadata /><Link to="/album/other">Other</Link><Link to="/contact">Contact page</Link></>, undefined, '/album/prague')
+    expect(document.title).toBe('Prague — Ian Truong Photography')
+    fireEvent.click(screen.getByRole('link', { name: 'Contact page' }))
+    expect(document.title).toBe('Contact | Ian Truong Photography')
+    fireEvent.click(screen.getByRole('link', { name: 'Other' }))
+    expect(document.title).toBe('Ian Truong Photography')
   })
 })
 

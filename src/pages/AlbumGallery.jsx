@@ -11,6 +11,7 @@ import AlbumQrCode from '../components/AlbumQrCode'
 import AlbumHeader from '../components/AlbumHeader'
 import AlbumShareButton from '../components/AlbumShareButton'
 import AlbumStats from '../components/AlbumStats'
+import AlbumTitle from '../components/AlbumTitle'
 import ExploreMoreAlbums from '../components/ExploreMoreAlbums'
 import { useLocation } from 'react-router'
 import {
@@ -337,6 +338,7 @@ export function AlbumGalleryContent({ albumId, embedded = false, onBack, initial
                             )}
                         </div>
 
+                        {!embedded && <AlbumTitle album={album} />}
                         {!embedded && <ExploreMoreAlbums album={album} mediaType="photo" />}
 
                         {/* Lightbox Overlay */}
