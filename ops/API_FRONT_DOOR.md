@@ -268,6 +268,11 @@ Changes to the front door are a separate manual operation:
    the scheduled drift audit. Keep only aggregate evidence, with secrets
    redacted.
 
+`ops/edge_run.sh` does steps 3 and 4 with every argument filled in from the live
+setup: run it without options to see the plan, then with `--apply <ETag>` using
+the ETag it showed. It also prints the new hash for the
+[edge contract](PRIVATE_MEDIA.md#regenerate-the-edge-contract).
+
 Run each helper with `--help` for its required arguments. Apply refuses a stale
 ETag, a changed origin, a certificate, parameter, or WAF resource that does not
 match, a re-enabled default endpoint, or an unmanaged viewer-request function
