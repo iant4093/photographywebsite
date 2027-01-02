@@ -75,7 +75,7 @@ export const boughTexture = (snow = false) => paintedTexture(`fir-bough-${snow ?
     }
     // Rime on the tundra's trunks.
     paintBark(context, size, random, snow ? ['#8d9298', '#a9b3bd', '#6a625c', '#c3ced8'] : ['#33261b', '#241a12', '#4a3828', '#1c140d'])
-})
+}, { atOnce: true })
 
 // A clump of leaves with a ragged edge.
 export const leafClumpTexture = () => paintedTexture('leaf-clump-1', TEXTURE_SIZE, (context, size, random) => {
@@ -103,7 +103,7 @@ export const leafClumpTexture = () => paintedTexture('leaf-clump-1', TEXTURE_SIZ
         context.restore()
     }
     paintBark(context, size, random, ['#3a2f24', '#2a2118', '#524434', '#1f1811'])
-})
+}, { atOnce: true })
 
 // A sprig card for clipped shrubs: many small leaves, and blossom if wanted.
 export const sprigTexture = (blossom = false) => paintedTexture(`shrub-sprig-${blossom ? 'azalea' : 'green'}-1`, TEXTURE_SIZE, (context, size, random) => {

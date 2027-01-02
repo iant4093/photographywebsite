@@ -1,11 +1,11 @@
 import * as THREE from 'three'
 import { firGeometry } from './treeCards'
 import { AURORA_FOX_PATH } from './auroraStarshipParts'
-import { prebuilt } from './roomPrebuild'
+import { piece, prebuilt } from './roomPrebuild'
 import { SEASON } from './forestSeasons'
-import { awayFrom, groundNoise, mergeSnow, outsideBox, snowField, snowGeometry } from './snowDrifts'
+import { awayFrom, groundNoise, mergeSnowInParts, outsideBox, snowFieldInParts, snowGeometryInParts } from './snowDrifts'
 import { rutted, trackedSnow, walked } from './winterTracks'
-import { atYearsEnd, BULBS, winterTree, present, snowman, woundLights, wreath } from './winterFestive'
+import { atYearsEnd, BULBS, oneByOne, winterTree, present, snowman, woundLights, wreath } from './winterFestive'
 
 // The snow of the arctic camp: hard sastrugi carved by one steady wind, each
 // ridge steep to windward and tailing off behind, soft and trodden round the
@@ -63,8 +63,8 @@ function depthOver({ obstacles, lake }) {
 }
 
 const IGLOO = { x: -9.5, z: -15, door: 0.503 }
-function buildLying() {
-    const parts = [snowGeometry(Array.from({ length: 26 }, (_, index) => {
+function* buildLying() {
+    const parts = [yield* snowGeometryInParts(Array.from({ length: 26 }, (_, index) => {
         // Drifts beyond the camp's edge, where the ground begins to climb.
         const side = index % 2 ? 1 : -1
         const random = groundNoise(index * 3.7, 1.5)
@@ -72,11 +72,11 @@ function buildLying() {
     }))]
     if (SEASON.snow) {
         const [fx, fz] = [Math.cos(IGLOO.door), Math.sin(IGLOO.door)]
-        parts.push(...snowman({ position: [18.4, 0.12, -7.4], turn: -1.1, scale: 1.3, scarf: '#c81e2a' }), ...snowman({ position: [-18.5, 0.12, -11.2], turn: 1.2, scale: 1.2, scarf: '#2a6ab0', hat: '#4a2430' }),
+        parts.push(...yield* oneByOne(snowman, [{ position: [18.4, 0.12, -7.4], turn: -1.1, scale: 1.3, scarf: '#c81e2a' }, { position: [-18.5, 0.12, -11.2], turn: 1.2, scale: 1.2, scarf: '#2a6ab0', hat: '#4a2430' }]),
             ...atYearsEnd(wreath, { position: [IGLOO.x + fx * 3.2, 1.24, IGLOO.z + fz * 3.2], turn: Math.PI / 2 - IGLOO.door, radius: 0.27, thick: 0.08 }),
             ...atYearsEnd(present, { position: [8.35, 0.86, -10.7], turn: 0.7, size: [0.36, 0.26, 0.3], paper: '#b8202c' }), ...atYearsEnd(present, { position: [18.3, 0.12, -13.2], turn: 0.5, size: [0.6, 0.45, 0.6], paper: '#1f6a4a', ribbon: '#ffffff' }), ...atYearsEnd(present, { position: [18.1, 0.12, -14.8], turn: -0.4, size: [0.46, 0.6, 0.46], paper: '#b8202c' }))
     }
-    return mergeSnow(parts)
+    return yield* mergeSnowInParts(parts)
 }
 
 const OLD_PRINTS = () => [
@@ -135,8 +135,8 @@ export function auroraWinter(theme, quality, lake) {
     return {
         lying,
         snowAt: (x, z) => depth()(x, z),
-        field: () => prebuilt(`tundra-snow:${quality}`, () => snowField({ low: [-20.5, -42.5], high: [20.5, 2.6], fine: quality === 'high' ? 128 : 64, close: 0.022, depth: depth() })),
-        solid: () => prebuilt('tundra-snow-lying', buildLying),
+        field: piece(`tundra-snow:${quality}`, () => snowFieldInParts({ low: [-20.5, -42.5], high: [20.5, 2.6], fine: quality === 'high' ? 128 : 64, close: 0.022, depth: depth() })),
+        solid: piece('tundra-snow-lying', buildLying),
         prints: () => prebuilt('tundra-snow-prints', () => trackedSnow(OLD_PRINTS(), lying)),
         shed: SEASON.snow ? SHED : null,
         ...(SEASON.snow ? { fir, firs: FIRS_STAND, lights: () => prebuilt('tundra-festive', festiveItems) } : {}),

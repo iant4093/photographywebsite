@@ -3,7 +3,10 @@
 // that while nothing moves, and everybody does in the middle of a turn.
 let moved = -Infinity
 export const museumMoved = () => { moved = performance.now() }
-export const museumStandsStill = (ms = 150) => performance.now() - moved > ms
+// (Or the way into a photograph rests before it, museumPassagePace.)
+let resting = false
+export const museumRests = on => { resting = on }
+export const museumStandsStill = (ms = 150) => resting || performance.now() - moved > ms
 
 // Resolves in the next such moment; `patience`: or after so long without one;
 // `unless`: or once there is no need to wait for it.

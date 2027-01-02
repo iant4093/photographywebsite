@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { paintedTexture, seeded } from '../kit'
+import { MIRROR_SIZE, mirrored, paintedTexture, seeded } from '../kit'
 
 // What the Starlight Drive-In's parts share: its night sky, that night as a
 // reflection map, and the timber of its fences, tables and wagons.
@@ -10,10 +10,9 @@ export const SKY = { top: '#020612', bottom: '#1a2744', horizon: '#33405e', moon
 // line, the moon and the stand's warm windows. Paint, chrome, glass and the
 // puddles all mirror it, so the screen shows in every wet and shiny surface.
 let environment = null
-export function nightEnvironment() {
-    if (environment) return environment
-    const width = 1024
-    const height = 512
+export const nightEnvironment = () => mirrored(environment ??= nightPicture())
+function nightPicture() {
+    const [width, height] = MIRROR_SIZE
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
@@ -81,10 +80,10 @@ export function nightEnvironment() {
         const [px, py] = at(x, y, z)
         glow(px, py, radius, colour)
     }
-    environment = new THREE.CanvasTexture(canvas)
-    environment.mapping = THREE.EquirectangularReflectionMapping
-    environment.colorSpace = THREE.SRGBColorSpace
-    return environment
+    const picture = new THREE.CanvasTexture(canvas)
+    picture.mapping = THREE.EquirectangularReflectionMapping
+    picture.colorSpace = THREE.SRGBColorSpace
+    return picture
 }
 
 export const woodTexture = () => paintedTexture('drivein-wood', 512, (context, size, random) => {

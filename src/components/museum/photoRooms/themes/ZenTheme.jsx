@@ -9,7 +9,7 @@ import { ZenLife } from './ZenLife'
 import { useSeason } from './roomAmbience'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { museumSeason } from '../../../../utils/museumDaylight'
-import { likelyRoomQuality, prebuildWhenIdle, prebuilt } from './roomPrebuild'
+import { likelyRoomQuality, piece, prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { asset, bake, board, compose, craggy, merge, part, pick, taperedTube, underside } from './forestZenGeometry'
 import { ZEN_AIR, crownTexture, leafBall, windyFoliage } from './forestFoliage'
 import { SEASON, dye, ladenTexture, paleTexture, snowLaden } from './forestSeasons'
@@ -704,15 +704,9 @@ const MOSS_SHADE = (color, point, normal) => {
 // The garden's stones take tens of milliseconds to shape, too long for the
 // frame the visitor steps in on. They are built once per theme and season,
 // first in idle time as soon as this room's code has loaded.
-const stoneSets = new Map()
+const zenStones = (theme, winter) => piece(`zen-stones:${theme.id}:${winter ? 'winter' : 'plain'}`, () => buildStones(theme, winter))
 
-function zenStones(theme, winter) {
-    const key = `${theme.id}:${winter ? 'winter' : 'plain'}`
-    if (!stoneSets.has(key)) stoneSets.set(key, buildStones(theme, winter))
-    return stoneSets.get(key)
-}
-
-function buildStones(theme, winter) {
+function* buildStones(theme, winter) {
     {
         const mossTop = winter ? snowTop : MOSS_TOP
         const random = seeded(909)
@@ -721,19 +715,23 @@ function buildStones(theme, winter) {
         const obstacles = theme.obstacles
         // Rock groups: a main stone and two companions, sitting in moss.
         const groups = [obstacles[6], obstacles[7], obstacles[15]].filter(Boolean)
-        groups.forEach(({ position: [x, , z], size: [w, , d], rotationY }, index) => {
+        for (const [index, { position: [x, , z], size: [w, , d], rotationY }] of groups.entries()) {
+            yield
             asset(`rock-group-${index}`)
             parts.push(part(craggy(rockGeometry(40 + index, 1, 4, 0.9), 40 + index, 0.05), compose([x, 0.1, z], [0, rotationY, 0], [w * 0.5, 0.95 + index * 0.15, d * 0.5]), '#d8d4cc', mossTop(0.8)))
             for (let extra = 0; extra < 2; extra += 1) {
+                yield
+                asset(`rock-group-${index}`)
                 const a = rotationY + extra * 2.6 + random()
                 const s = 0.25 + random() * 0.25
                 parts.push(part(craggy(rockGeometry(50 + index * 4 + extra, 1, 3), extra, 0.07), compose([x + Math.cos(a) * w * 0.6, 0.02, z - Math.sin(a) * d * 0.6], [0, random() * 6, 0], [s * 1.3, s, s]),
                     '#d8d4cc', mossTop(0.8)))
             }
             mossParts.push(part(mossMound(60 + index), compose([x, -0.03, z], [0, rotationY, 0], [w * 0.7, 0.22, d * 0.7]), '#ffffff', MOSS_SHADE))
-        })
+        }
         // Stepping stones up the middle to the pavilion's steps.
         for (let index = 0; index < 15; index += 1) {
+            if (index % 2 === 0) yield
             asset(`step-${index}`)
             const s = 0.42 + random() * 0.14
             parts.push(part(craggy(rockGeometry(70 + index, 1, 3, 0.3), index, 0.03), compose([Math.sin(index * 0.7) * 0.6, 0.0, -3.0 - index * 1.27], [0, random() * 3, 0], [s, 0.09, s * 0.85]),
@@ -759,6 +757,7 @@ function buildStones(theme, winter) {
         let a = 0
         let previous = 0
         for (let index = 0; index < 80; index += 1) {
+            if (index % 4 === 0) yield
             const big = random() < 0.3
             const s = big ? 0.42 + random() * 0.14 : 0.2 + random() * 0.14
             const flat = random() < 0.45
@@ -778,20 +777,24 @@ function buildStones(theme, winter) {
             rim.push({ a, big, s, flat, geometry, back: reach(max.x), turn })
         }
         const slack = (Math.PI * 2 - rim.at(-1).a - (previous + rim[0].back) / (pd * 0.52 * 1.04)) / rim.length
-        rim.forEach(({ a, big, s, flat, geometry, turn }, index) => {
+        for (const [index, { a, big, s, flat, geometry, turn }] of rim.entries()) {
+            if (index % 8 === 0) yield
             asset(`pond-rim-${index}`)
             const angle = a + Math.max(0, slack) * index
             const at = [px + Math.cos(angle) * pw * 0.52 * (1 + (big ? 0.04 : -0.02)), 0.02, pz + Math.sin(angle) * pd * 0.52 * (1 + (big ? 0.04 : -0.02))]
             parts.push(part(geometry, compose(at, [0, Math.PI / 2 - angle + turn, 0], [s * 1.25, s * (flat ? 0.4 : 0.62), s]), '#c8c4bc', rimShade))
-        })
+        }
+        yield
         asset('pond-moss')
         mossParts.push(part(new THREE.RingGeometry(1, 1.12, 48, 1).rotateX(-Math.PI / 2), compose([px, 0.012, pz], [0, 0, 0], [pw * 0.5, 1, pd * 0.5]), '#ffffff', MOSS_SHADE))
         // Stone lanterns, with moss at their feet.
-        obstacles.slice(2, 6).forEach(({ position: [x, , z] }, index) => {
+        for (const [index, { position: [x, , z] }] of obstacles.slice(2, 6).entries()) {
+            yield
             asset(`lantern-${index}`)
             lanternParts(parts, x, z, random, mossTop)
             mossParts.push(part(mossMound(131 + index), compose([x, -0.03, z], [0, random() * 6, 0], [0.72, 0.16, 0.68]), '#ffffff', MOSS_SHADE))
-        })
+        }
+        yield
         // Tsukubai: a low basin among three stones.
         const basin = obstacles[12]
         if (basin) {
@@ -817,12 +820,13 @@ function buildStones(theme, winter) {
         }
         for (const side of [-1, 1]) parts.push(part(new THREE.BoxGeometry(0.2, 0.12, 2.75), compose([side * 2.12, 0.06, -1.25]), '#c8c4bc', mossTop(0.3)))
         for (const side of [-1, 1]) parts.push(part(new THREE.BoxGeometry(1.55, 0.12, 0.2), compose([side * 1.37, 0.06, -2.7]), '#c8c4bc', mossTop(0.3)))
+        yield
         return { stones: merge(parts), moss: merge(mossParts) }
     }
 }
 
 function Stones({ theme, winter }) {
-    const { stones, moss } = useMemo(() => zenStones(theme, winter), [theme, winter])
+    const { stones, moss } = useMemo(() => zenStones(theme, winter)(), [theme, winter])
     return <group name="stones">
         <mesh geometry={stones} material={MATERIALS.stone} />
         <mesh name="moss" geometry={moss} material={MATERIALS.moss} />
@@ -1624,7 +1628,7 @@ const snowLayout = theme => {
         bridge: bridge && { x: bridge.position[0], z: bridge.position[2], length: bridge.size[0] - 0.2, archAt: BRIDGE_ARCH },
         lanterns: obstacles.slice(2, 6).map(({ position: [x, , z] }) => [x, z]), fence: { half, back: -theme.length - 0.3, front: 0.9, high: 1.94 },
         banked: [1, 2, 3, 4, 5, 6, 7, 13, 14, 15, 16, 17, 18, 19, 20, 21].filter(index => obstacles[index]).map(index => { const { position: [x, , z], size: [w, , d] } = obstacles[index]; return index > 1 && index < 6 ? [x, z, 0.4, 0.4, 0.4] : [x, z, w, d] }),
-        rocks: () => zenStones(theme, true).stones, maples: [13, 14].map(index => obstacles[index].position).map(([x, , z]) => [x, z]), cherry: [obstacles[1].position[0], obstacles[1].position[2]],
+        rocks: () => zenStones(theme, true)().stones, maples: [13, 14].map(index => obstacles[index].position).map(([x, , z]) => [x, z]), cherry: [obstacles[1].position[0], obstacles[1].position[2]],
         clear: [[obstacles[0].position[0], obstacles[0].position[2], obstacles[0].size[0] / 2, obstacles[0].size[2] / 2]], stones: Array.from({ length: 15 }, (_, index) => [Math.sin(index * 0.7) * 0.6, -3.0 - index * 1.27, 0.5]),
         open: [[4.6, -3.4, 3.4, 2], [-9.9, -11.5, 2, 5], [9.4, -9.8, 3, 4.4], [3.6, -12.4, 3.2, 1.8], [-4.2, -18.6, 2.8, 1.8], [9.6, -21.4, 2.8, 2.4]] }
 }
@@ -1715,7 +1719,8 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
 
 // Built in idle time while the visitor is still on the other side of the
 // print (this module is fetched ahead, on the approach).
-prebuildWhenIdle([...(museumSeason().snow ? ['field', 'solid', 'prints', 'lights'].map(piece => () => winterOf(museumPhotoTheme('zen'), likelyRoomQuality())[piece]()) : []), mossTexture, zenBarkTexture, blossomPicture, maplePicture, sandTexture, groveTexture, stoneTexture, woodTexture, () => zenStones(museumPhotoTheme('zen'), museumSeason().snow),
+prebuildWhenIdle([zenStones(museumPhotoTheme('zen'), museumSeason().snow),
+    ...(museumSeason().snow ? [winterOf(museumPhotoTheme('zen'), likelyRoomQuality())].flatMap(({ field, solid, prints, lights }) => [field, solid, prints, lights]) : []), mossTexture, zenBarkTexture, blossomPicture, maplePicture, sandTexture, groveTexture, stoneTexture, woodTexture,
     ...[[buildBamboo, 'bamboo'], [buildTrees, 'trees']].map(([build, key]) => () => {
         const theme = museumPhotoTheme('zen')
         prebuilt(`zen-${key}:${theme.id}:${likelyRoomQuality()}`, () => build(theme, likelyRoomQuality()))

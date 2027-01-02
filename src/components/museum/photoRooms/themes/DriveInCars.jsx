@@ -17,7 +17,7 @@ import { GlowPoints, LampBeam } from './DriveInRooftopMerged'
 import { SEASON } from './forestSeasons'
 import { snowMaterial } from './snowDrifts'
 import { happeningStarted, prefersReducedMotion } from './roomLife'
-import { prebuildWhenIdle } from './roomPrebuild'
+import { long, prebuildWhenIdle } from './roomPrebuild'
 import { finishMaterial, finished, isFinish, PLATES } from './carFinish'
 import { levelAt, levelsOf } from './plainer'
 import { SIGNS } from './driveInSigns'
@@ -447,9 +447,9 @@ export function ArrivingCar({ state, world, life }) {
 }
 
 // The cars' shapes and everyone in them, made in idle time ahead of the visit.
-prebuildWhenIdle([...carPieceTasks, ...[...STYLES.slice(0, 3), 'wheel'].map(name => () => {
+prebuildWhenIdle([...carPieceTasks, ...[...STYLES.slice(0, 3), 'wheel'].map(name => long(() => {
     for (const [key, shape] of Object.entries(carPiece(name))) {
         const [finish] = FINISHES[key]
         if (finish !== 'glass') levelsOf(isFinish(finish) ? finished(shape, finish) : shape, CELLS)
     }
-}), peopleShapes, carMaterials])
+})), peopleShapes, carMaterials])

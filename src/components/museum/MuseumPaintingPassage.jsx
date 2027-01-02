@@ -5,6 +5,7 @@ import * as THREE from 'three'
 
 import { paintingRipple } from '../../utils/museumPaintingRipple'
 import { museumPassagePace, museumPassageRest, museumPassageRests } from '../../utils/museumPassagePace'
+import { museumRests } from '../../utils/museumStill'
 import { isMuseumPhotoRoom } from '../../utils/museumPhotoRooms'
 import MuseumMorphPass from './MuseumMorphPass'
 import { beginMuseumPassageView, endMuseumPassageView, museumPassageCamera, placeMuseumPassageView } from './museumPassageView'
@@ -74,6 +75,7 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onRes
         const uniform = paintingRipple(trip.painting)
         return () => {
             museumPhotoRoomWarmup.resting = false
+            museumRests(false)
             uniform.value = -1
             camera.fov = baseFov
             camera.updateProjectionMatrix()
@@ -126,6 +128,7 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onRes
         if (f.late && (reducedMotion ? t === 1 : museumPassageRests(pace))) {
             if (!f.rested) {
                 museumPhotoRoomWarmup.resting = true
+                museumRests(true)
                 onRest()
             }
             f.rested += delta

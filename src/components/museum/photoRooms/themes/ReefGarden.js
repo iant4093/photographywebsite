@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { rockGeometry, seeded } from '../kit'
+import { allOf } from './roomPrebuild'
 
 // The Reef Dome's living ground (see ReefTheme): vertex-coloured live rock
 // for the planters, sea grass tufts for the sand, and little rubble gardens
@@ -11,10 +12,19 @@ const C = hex => new THREE.Color(hex)
 
 // Merge parts into one geometry with vertex colours. A part is
 // [geometry, colour] where colour is a THREE.Color or (point, normal) => THREE.Color.
-export function bake(parts) {
+export const bake = parts => allOf(bakeInParts(parts))
+// (So many points to a part of the work: see roomPrebuild.)
+const POINTS = 1200
+export function* bakeInParts(parts) {
     const point = new THREE.Vector3()
     const normal = new THREE.Vector3()
-    return mergeGeometries(parts.map(([source, colour]) => {
+    const made = []
+    let points = 0
+    for (const [source, colour] of parts) {
+        if (points > POINTS) {
+            points = 0
+            yield
+        }
         const geometry = source.index ? source.toNonIndexed() : source
         if (!geometry.getAttribute('normal')) geometry.computeVertexNormals()
         if (!geometry.getAttribute('uv')) geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geometry.getAttribute('position').count * 2), 2))
@@ -29,8 +39,11 @@ export function bake(parts) {
         }
         geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3))
         for (const name of Object.keys(geometry.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(name)) geometry.deleteAttribute(name)
-        return geometry
-    }), false)
+        made.push(geometry)
+        points += position.count
+    }
+    yield
+    return mergeGeometries(made, false)
 }
 
 // A cylinder from `a` to `b` (a cone if radiusB is 0). Its foot is always
@@ -77,7 +90,8 @@ function liveRockColour(seed) {
 // A heap of live rock filling a `width` × `depth` footprint about a metre
 // high: a broad base stone with smaller ones piled against and on it.
 // Local origin on the sand at the heap's middle.
-export function liveRockGeometry(seed, width, depth) {
+// (In parts, for roomPrebuild.)
+export function* liveRockGeometry(seed, width, depth) {
     const random = seeded(seed)
     const parts = []
     const hw = width / 2
@@ -97,13 +111,16 @@ export function liveRockGeometry(seed, width, depth) {
         const reach = 0.45 + random() * 0.25
         const s = 0.32 + random() * 0.22
         stone(Math.cos(angle) * hw * reach, 0.05, Math.sin(angle) * hd * reach, s * 1.3, s * 0.85, s, random() * 6)
+        yield
     }
     // A crown of stones on top, so the heap stands proud.
     for (let index = 0; index < 3; index += 1) {
         const s = 0.28 + random() * 0.18
         stone((random() - 0.5) * hw * 0.6, 0.38 + random() * 0.18, (random() - 0.5) * hd * 0.6, s * 1.2, s, s, random() * 6)
+        yield
     }
-    const geometry = bake(parts)
+    const geometry = yield* bakeInParts(parts)
+    yield
     // Nothing reaches past the footprint (the walking body keeps outside it).
     const position = geometry.getAttribute('position')
     for (let index = 0; index < position.count; index += 1) {

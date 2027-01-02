@@ -1,7 +1,7 @@
 import { act, render } from '@testing-library/react'
 import { Suspense } from 'react'
 import { expect, it, vi } from 'vitest'
-import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoThemeKnown, preloadMuseumPhotoTheme, wantMuseumPhotoTheme } from './museumPhotoThemeLoader'
+import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoThemeKnown, museumPhotoThemeMade, preloadMuseumPhotoTheme, wantMuseumPhotoTheme } from './museumPhotoThemeLoader'
 
 vi.mock('./MuseumPhotoRoom.jsx', () => ({ default: () => null }))
 const season = vi.hoisted(() => ({ come: null, fetched: 0 }))
@@ -20,8 +20,10 @@ it('shows a room whose code is here at once, with no placeholder before it', asy
     // With what it fetches apart, for a season; without, if that never comes.
     await vi.waitFor(() => expect(season.fetched).toBe(1))
     expect(ready).not.toHaveBeenCalled()
+    expect(museumPhotoThemeMade('reef')).toBe(false)
     season.come(new Error('no'))
     await wanted
+    expect(museumPhotoThemeMade('reef')).toBe(true)
     await wantMuseumPhotoTheme('reef')
     expect(season.fetched).toBe(1)
     expect(shown(<Reef name="coral" />).textContent).toBe('coral')

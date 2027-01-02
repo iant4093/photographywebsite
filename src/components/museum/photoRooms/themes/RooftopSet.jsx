@@ -6,7 +6,7 @@ import { Breaker } from './RooftopProps'
 import { NEON, usePowered } from './RooftopPower'
 import { NeonSign } from './DriveInRooftopMotion'
 import { GlowPoints, GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
-import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { piece, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { detailed } from './roomSurfaces'
 import { shrubCards, sprigTexture, treeMaterial } from './treeCards'
 import { SEASON, crownFor, paleTexture } from './forestSeasons'
@@ -703,11 +703,12 @@ const sprigPicture = () => turned ? paleTexture('roof-sprig', sprigTexture(), { 
 const SHRUBS = { spring: [1.5, 1.35, 1.35], summer: [1, 1, 1], autumn: [0.62, 0.13, 0.025], winter: [0.5, 0.56, 0.64] }
 const bedTint = index => turned ? new THREE.Color(crownFor(index * 2 + 3)[0]).multiplyScalar(0.55) : SEASON.blossom ? '#ffffff' : undefined
 const BEDS = [[-11, -1.4, 2.3, 0.9], [-8.4, -1.4, 2.3, 0.9], [-12.2, -4.0, 0.9, 0.9]]
-const gardenParts = () => prebuilt('roof-garden', () => {
+const gardenParts = piece('roof-garden', function* () {
     const add = partsBuilder()
     const random = seeded(27)
     const stakes = []
-    BEDS.forEach(([x, z, w, d], bed) => {
+    for (const [bed, [x, z, w, d]] of BEDS.entries()) {
+        yield
         add.add('boards', metricBox(w, 0.6, d), [x, 0.3, z])
         // A cap rail round the rim, mitred at the corners.
         add.add('cap', box(w + 0.06, 0.04, 0.09), [x, 0.62, z - d / 2])
@@ -724,6 +725,7 @@ const gardenParts = () => prebuilt('roof-garden', () => {
         }
         const shrubs = bed === 2 ? 0 : Math.max(1, Math.round(w))
         for (let index = 0; index < shrubs; index += 1) {
+            yield
             const tall = bed === 2
             // A three-tier topiary in the square bed; loose rounded shrubs in the long ones.
             const mounds = tall ? [[0, 0.5, 0, 0.3], [0, 0.95, 0, 0.23], [0, 1.31, 0, 0.16]] : [[0, 0.2, 0, 0.28], [0.24, 0.13, 0.05, 0.2], [-0.22, 0.14, -0.06, 0.22]]
@@ -740,7 +742,8 @@ const gardenParts = () => prebuilt('roof-garden', () => {
                 add.add('light', cylinder(0.028, 0.028, 0.05, 10), [sx, 0.89, sz])
             }
         }
-    })
+    }
+    yield
     // The bench: three seat slats and two back slats on steel ends.
     const [bx, bz] = [-9.7, -2.9]
     for (let slat = 0; slat < 3; slat += 1) add.add('cap', roundedBox(1.6, 0.035, 0.12, 0.012), [bx, 0.44, bz - 0.14 + slat * 0.14])
@@ -769,9 +772,10 @@ export function GardenCorner({ env }) {
         }
     }, [env])
     const { parts, stakes } = useMemo(() => gardenParts(), [])
+    const halos = useMemo(() => stakes.map(([x, z]) => ({ position: [x, 0.9, z], color: '#ffc27a' })), [stakes])
     return <group name="garden">
         <Merged parts={parts} materials={materials} />
-        <GlowPoints items={stakes.map(([x, z]) => ({ position: [x, 0.9, z], color: '#ffc27a' }))} size={0.6} opacity={0.75} />
+        <GlowPoints items={halos} size={0.6} opacity={0.75} />
     </group>
 }
 

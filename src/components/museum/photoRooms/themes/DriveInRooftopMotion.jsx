@@ -306,7 +306,10 @@ void main() {
     gl_FragColor = vec4(light * smoothstep(60.0, 30.0, away), 1.0);
     #include <colorspace_fragment>
 }`
-export function WetMirror({ area, puddles, screen, photo, signs = [], edges = ['#000000', '#000000'], damp = 0.3, state, strength = 1 }) {
+// (One list for good: made anew each time, its shader was as well, when the photograph came.)
+const NO_SIGNS = []
+const DARK_EDGES = ['#000000', '#000000']
+export function WetMirror({ area, puddles, screen, photo, signs = NO_SIGNS, edges = DARK_EDGES, damp = 0.3, state, strength = 1 }) {
     const material = useMemo(() => new THREE.ShaderMaterial({
         defines: { PUDDLES: puddles.length },
         uniforms: {

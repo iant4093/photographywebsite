@@ -67,7 +67,7 @@ function batch(root, maxVertices) {
         if (object.userData.dynamic || !object.visible) return
         const material = object.material
         if (object.isMesh && !object.isInstancedMesh && !Array.isArray(material) && (!material.isShaderMaterial || material.userData.batch)
-            && (!material.transparent || material.blending === THREE.AdditiveBlending)
+            && (!material.transparent || material.userData.batch || material.blending === THREE.AdditiveBlending)
             && object.geometry.getAttribute('position').count <= maxVertices) {
             const attributes = KEEP.filter(name => object.geometry.getAttribute(name)).map(name => `${name}${object.geometry.getAttribute(name).itemSize}`)
             const key = `${material.uuid}|${object.renderOrder}|${attributes}`

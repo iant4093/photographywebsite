@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { box, partsBuilder, roundedBox } from './DriveInRooftopParts'
 import { SEASON } from './forestSeasons'
-import { prebuilt } from './roomPrebuild'
+import { long, prebuilt } from './roomPrebuild'
 import { mergeSnow } from './snowDrifts'
 
 // The Starlight's 1950s cars, modelled in three styles: a finned sedan with a
@@ -753,4 +753,4 @@ const pieces = {
     antenna: () => new THREE.CylinderGeometry(0.003, 0.006, 0.95, 5).translate(0, 0.475, 0),
 }
 export const carPiece = name => prebuilt(`drivein-car:${name}`, pieces[name])
-export const carPieceTasks = Object.keys(pieces).filter(name => SEASON.snow || !name.startsWith('snow-')).map(name => () => carPiece(name))
+export const carPieceTasks = Object.keys(pieces).filter(name => SEASON.snow || !name.startsWith('snow-')).map(name => long(() => carPiece(name)))

@@ -54,8 +54,11 @@ function dressed(gl, object, material, fog) {
 // stand-ins (which bounds every geometry) is sliced as well.
 // `pace` ({ mark, behind }, a createGraphicsPace), where given: the next slice
 // also waits for the graphics side to be done with the last, for as long as
-// `behind` says so (it has a limit of its own).
-export async function compileInSlices(gl, root, camera, view = camera, { programsPerSlice = museumProgramsPerSlice(gl), cancelled = () => false, pace = null } = {}) {
+// `behind` says so (it has a limit of its own). `hurried()`: nothing moves and
+// somebody waits for it all, so it is asked for at once: the driver links as many
+// beside one another as it has hands.
+const HURRIED_MS = 30
+export async function compileInSlices(gl, root, camera, view = camera, { programsPerSlice = museumProgramsPerSlice(gl), cancelled = () => false, pace = null, hurried = () => false } = {}) {
     const seen = new Set()
     const keys = new Map()
     const noted = asked.get(root) ?? new Map()
@@ -73,7 +76,7 @@ export async function compileInSlices(gl, root, camera, view = camera, { program
     })
     let sliceStart = now()
     for (const object of objects) {
-        if (now() - sliceStart > SLICE_MS) {
+        if (now() - sliceStart > (hurried() ? HURRIED_MS : SLICE_MS)) {
             await nextFrame()
             if (cancelled()) return
             sliceStart = now()
@@ -111,7 +114,7 @@ export async function compileInSlices(gl, root, camera, view = camera, { program
         slice.remove(proxy)
         for (const [key, material] of keys.get(proxy)) noted.set(key, gl.properties?.get(material).currentProgram ?? null)
         const programs = gl.info.programs?.length ?? 0
-        if (programs - compiledAt >= programsPerSlice || now() - sliceStart > SLICE_MS) {
+        if (hurried() ? now() - sliceStart > HURRIED_MS : programs - compiledAt >= programsPerSlice || now() - sliceStart > SLICE_MS) {
             compiledAt = programs
             pace?.mark()
             do {
@@ -122,6 +125,24 @@ export async function compileInSlices(gl, root, camera, view = camera, { program
         }
     }
     noted.all = true
+}
+
+// Before its first draw with a shader three asks the graphics side what numbers it
+// takes, and the page stands still until that is through with whatever it is at.
+// Asked as soon as it has linked, while nothing else is going on, that is nothing:
+// `meet()`, once a frame, asks about one of those a scene was given (compileInSlices),
+// and says whether there are any left.
+export function museumMeetPrograms(root) {
+    const met = new Set()
+    return () => {
+        const programs = [...asked.get(root)?.values() ?? []].filter(program => program && !met.has(program))
+        const next = programs.find(program => program.isReady?.() ?? true)
+        if (next) {
+            met.add(next)
+            next.getUniforms?.()
+        }
+        return programs.length > (next ? 1 : 0)
+    }
 }
 
 // three frees a program with the last material that wears it. An album wing is
@@ -182,8 +203,26 @@ export async function uploadMuseumTextures(gl, root, { cancelled = () => false, 
 }
 
 // Programs already drawn with once, by any warm-up: the driver has them, so a
-// second room that shares them goes through in a few frames.
-const built = new WeakSet()
+// second room that shares them goes through in a few frames. And how: it finishes
+// one anew for every way it is mixed with what is behind it, and for whatever else
+// the corners of a shape carry, which takes as long again. Sparks, lamps and
+// snowflakes by the same program were six in one step, and a third of a second.
+const built = new WeakMap()
+const isBuilt = (program, way) => Boolean(built.get(program)?.has(way))
+const noteBuilt = (program, way) => { if (built.has(program)) built.get(program).add(way); else built.set(program, new Set([way])) }
+const carried = new WeakMap()
+function corners({ attributes }) {
+    if (!carried.has(attributes)) carried.set(attributes, Object.entries(attributes).map(([name, { itemSize, normalized, array }]) => `${name}${itemSize}${normalized ? 'n' : ''}${array?.constructor.name}`).sort().join())
+    return carried.get(attributes)
+}
+function wayOf({ isPoints, isLine, geometry }, material) {
+    const { blending, transparent, premultipliedAlpha, blendEquation, blendSrc, blendDst, blendSrcAlpha, blendDstAlpha, colorWrite, alphaToCoverage } = material
+    const solid = blending === THREE.NoBlending || (blending === THREE.NormalBlending && !transparent)
+    const mixed = solid ? 'solid' : blending === THREE.CustomBlending ? [blendEquation, blendSrc, blendDst, blendSrcAlpha, blendDstAlpha].join() : `${blending}${premultipliedAlpha ? 'p' : ''}`
+    // (What is lit is mostly work for each pixel, and that is not done again for other corners.)
+    const shape = material.isShaderMaterial && geometry ? corners(geometry) : ''
+    return `${isPoints ? 'points' : isLine ? 'line' : ''} ${mixed}${colorWrite ? '' : ' unseen'}${alphaToCoverage ? ' covered' : ''} ${shape}`
+}
 // Pixels of new textures one step may send: a room's painted ceiling, carpets and
 // boards in the same frame kept the GPU from the screen for a fifth of a second.
 const TEXELS_PER_STEP = 1024 * 1024
@@ -200,7 +239,7 @@ export const museumIntoOnePixel = renderer => {
 const scissor = new THREE.Vector4()
 
 // Draw every object of a scene once into a single pixel, a few new shader
-// programs per call. The first draw of a program is when macOS drivers finish
+// programs (or new ways to draw with one) per call. The first draw of a program is when macOS drivers finish
 // building it (and the first draw of an object uploads its buffers): tens of
 // milliseconds each on a first visit, so a whole room in a handful of slices
 // froze the passage for a second. An object waits its turn until its program
@@ -210,7 +249,7 @@ const scissor = new THREE.Vector4()
 // link synchronously a step takes as many as fit in a few milliseconds. Called
 // with `light`, it leaves what would hold up the picture for another time.
 // `settled` says whether every program has been requested yet; `objects` draws
-// only those of the scene's.
+// only those of the scene's; a step's `except` leaves some for a later one.
 // How many steps in a row may find nothing that is ready: a shader that never
 // links must not keep the rest waiting for good.
 const PATIENCE = 300
@@ -232,7 +271,7 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
         const noted = asked.get(root)
         return noted?.get(wearing(object, material)) ?? (noted && !noted.all ? null : renderer.properties?.get(material).currentProgram) ?? null
     }
-    const programsOf = (renderer, object) => [object.material].flat().filter(Boolean).map(material => programOf(renderer, object, material))
+    const programsOf = (renderer, object) => [object.material].flat().filter(Boolean).map(material => ({ program: programOf(renderer, object, material), material, way: wayOf(object, material) }))
     const texturesOf = new Map()
     // The textures an object would send to the GPU with its first draw.
     const unsent = (renderer, object) => {
@@ -244,20 +283,20 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
     }
     // The next objects to draw: up to the step's share of programs not drawn before, and of new pictures.
     // `light`: only what is drawn with programs there already.
-    const take = (renderer, light) => {
+    const take = (renderer, light, except) => {
         const batch = []
         const rest = []
         let fresh = 0
         let texels = 0
         const sending = new Set()
         for (const object of waiting) {
-            if (batch.length >= objectsPerStep) {
+            if (batch.length >= objectsPerStep || except?.(object)) {
                 rest.push(object)
                 continue
             }
             const programs = programsOf(renderer, object)
-            const ready = programs.every(program => (program ? program.isReady?.() ?? true : settled()))
-            const added = programs.filter(program => !drawn.has(program ?? object.material) && !(program && built.has(program))).length
+            const ready = programs.every(({ program }) => (program ? program.isReady?.() ?? true : settled()))
+            const added = programs.filter(({ program, material, way }) => (program ? !isBuilt(program, way) : !drawn.has(material))).length
             if (!ready || (added && (light || (fresh + added > programsPerStep && fresh)))) {
                 rest.push(object)
                 continue
@@ -270,9 +309,9 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
             }
             texels += size
             pictures.forEach(texture => sending.add(texture))
-            programs.forEach(program => {
-                drawn.add(program ?? object.material)
-                if (program) built.add(program)
+            programs.forEach(({ program, material, way }) => {
+                if (program) noteBuilt(program, way)
+                else drawn.add(material)
             })
             fresh += added
             batch.push(object)
@@ -283,7 +322,7 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
         step.sent = texels > TEXELS_PER_STEP / 4
         return batch
     }
-    const step = (renderer, { light = false } = {}) => {
+    const step = (renderer, { light = false, except = null } = {}) => {
         if (finished) return true
         const started = now()
         const layers = camera.layers.mask
@@ -298,7 +337,7 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
             // own, leaving the rest to be built for a world without any.
             lights.forEach(light => light.layers.enable(WARM_LAYER))
             do {
-                const batch = take(renderer, light)
+                const batch = take(renderer, light, except)
                 if (!batch.length) break
                 drew += batch.length
                 const culled = batch.map(object => object.frustumCulled)
@@ -321,7 +360,7 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
             renderer.setScissor(scissor)
             renderer.setScissorTest(scissorTest)
         }
-        if (light) return false
+        if (light || except) return false
         idle = drew ? 0 : idle + 1
         if ((waiting.length || !settled()) && idle < PATIENCE) return false
         finish()

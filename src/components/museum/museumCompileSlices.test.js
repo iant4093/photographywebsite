@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { compileInSlices, createMuseumProgramKeeper, museumIntoOnePixel, museumProgramsPerSlice, museumWarmDraw, uploadMuseumTextures } from './museumCompileSlices'
+import { compileInSlices, createMuseumProgramKeeper, museumIntoOnePixel, museumMeetPrograms, museumProgramsPerSlice, museumWarmDraw, uploadMuseumTextures } from './museumCompileSlices'
 
 function renderer(parallel) {
     const drawn = []
@@ -57,6 +57,29 @@ describe('museumWarmDraw', () => {
         expect(gl.shown).toEqual([true, true, true])
         expect(scene.visible).toBe(false)
         expect(scene.children.every(object => object.layers.mask === 1 && object.frustumCulled) && camera.layers.mask === 1).toBe(true)
+    })
+
+    it('takes one way of drawing with a program a step: each is finished on its own', () => {
+        const { scene, camera, gl } = room()
+        const own = gl.properties.get(scene.children[1].material)
+        const glow = Object.assign(new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending }), { name: 'glow' })
+        const haze = new THREE.MeshBasicMaterial({ transparent: true })
+        gl.properties = { get: () => own }
+        const objects = [scene.children[1], ...[glow, haze, glow].map((material, index) => Object.assign(new THREE.Mesh(undefined, material), { name: `way${index}` }))]
+        scene.add(...objects)
+        const step = museumWarmDraw(scene, camera, { gl, objects })
+        expect([step(gl), step(gl), step(gl)]).toEqual([false, false, true])
+        expect(gl.drawn).toEqual([['m0'], ['way0', 'way2'], ['way1']])
+    })
+
+    it('leaves what it is told to for a later step, and is not done before that', () => {
+        const { scene, camera, gl } = room()
+        const step = museumWarmDraw(scene, camera, { gl })
+        const except = object => object.name !== 'm1'
+        expect([step(gl, { except }), step(gl, { except })]).toEqual([false, false])
+        expect(gl.drawn).toEqual([['m1']])
+        expect([step(gl), step(gl)]).toEqual([false, true])
+        expect(gl.drawn.slice(1)).toEqual([['m0', 'm3', 'm4', 'm6'], ['m2', 'm5']])
     })
 
     it('draws only with programs that are there already while asked to go lightly', () => {
@@ -198,6 +221,29 @@ describe('a material that wears two shaders', () => {
     })
 })
 
+describe('museumMeetPrograms', () => {
+    it('asks about each shader once it has linked, one at a time, and says when there are no more', async () => {
+        vi.stubGlobal('requestAnimationFrame', resolve => queueMicrotask(resolve))
+        const scene = new THREE.Scene()
+        const materials = ['a', 'b'].map(name => new THREE.MeshBasicMaterial({ name }))
+        materials.forEach(material => scene.add(new THREE.Mesh(undefined, material)))
+        const programs = new Map(materials.map(material => [material, { ready: false, isReady() { return this.ready }, getUniforms: vi.fn() }]))
+        const gl = { extensions: { has: () => true }, info: { programs: [] }, properties: { get: material => ({ currentProgram: programs.get(material) }) }, compile() {} }
+        const meet = museumMeetPrograms(scene)
+        expect(meet()).toBe(false)
+        await compileInSlices(gl, scene, new THREE.PerspectiveCamera())
+        vi.unstubAllGlobals()
+        const [a, b] = [...programs.values()]
+        const asked = () => [a, b].map(({ getUniforms }) => getUniforms.mock.calls.length)
+        expect([meet(), asked()]).toEqual([true, [0, 0]])
+        b.ready = true
+        expect([meet(), asked()]).toEqual([true, [0, 1]])
+        expect([meet(), asked()]).toEqual([true, [0, 1]])
+        a.ready = true
+        expect([meet(), asked()]).toEqual([false, [1, 1]])
+    })
+})
+
 describe('a material in use elsewhere', () => {
     it('is asked for no other shader where it takes no light, and is where it does, or where the thing differs', async () => {
         vi.stubGlobal('requestAnimationFrame', resolve => queueMicrotask(resolve))
@@ -219,16 +265,19 @@ describe('a material in use elsewhere', () => {
 })
 
 describe('compileInSlices', () => {
-    const run = async pace => {
+    const run = async (pace, more = {}) => {
         vi.stubGlobal('requestAnimationFrame', resolve => { frames += 1; queueMicrotask(resolve) })
         let frames = 0
         const scene = new THREE.Scene()
         for (let index = 0; index < 3; index += 1) scene.add(new THREE.Mesh(undefined, new THREE.MeshBasicMaterial()))
         const gl = { extensions: { has: () => true }, info: { programs: [] }, compile: () => gl.info.programs.push({}) }
-        await compileInSlices(gl, scene, new THREE.PerspectiveCamera(), undefined, { programsPerSlice: 1, ...(pace ? { pace } : {}) })
+        await compileInSlices(gl, scene, new THREE.PerspectiveCamera(), undefined, { programsPerSlice: 1, ...(pace ? { pace } : {}), ...more })
         vi.unstubAllGlobals()
         return { frames, compiled: gl.info.programs.length }
     }
+    it('asks for all at once where somebody waits', async () => {
+        expect(await run({ mark() {}, behind: () => true }, { hurried: () => true })).toEqual({ frames: 0, compiled: 3 })
+    })
     it('takes a frame a slice where nobody sets a pace', async () => {
         expect(await run(null)).toEqual({ frames: 3, compiled: 3 })
     })
