@@ -377,14 +377,14 @@ for reference, in case that ever changes. What it would take:
    token as `?ts=<token>` on the room URL. WebSocket upgrades from a browser
    cannot carry custom headers.
 2. **Secret key.**
-   - Store the Turnstile secret in AWS Secrets Manager, for example
-     `ian-photography/multiplayer/turnstile-secret`, beside the deploy token.
+   - Store the Turnstile secret in Parameter Store, for example
+     `/ian-photography/multiplayer/turnstile-secret`, beside the deploy token.
    - Let `MultiplayerDeployRole` read it.
    - Have `multiplayer_release.py deploy` pass it to Wrangler as a Worker
      secret (`wrangler secret put` through stdin, or
      `wrangler deploy --secrets-file` with a temporary file outside the
      repository), never on a command line.
-   - Add it to the preflight's `--check-multiplayer-secret`.
+   - Add it to the preflight's `--check-multiplayer-token`.
 3. **Router.** Before forwarding, `POST` the token to
    `https://challenges.cloudflare.com/turnstile/v0/siteverify` with the
    secret and `remoteip`. Refuse with a new close code (for example 4015)
@@ -905,7 +905,9 @@ quality → attest ─┬─ backend-plan → backend-deploy → backend-smoke �
   3. installs the pinned Wrangler from the lockfile;
   4. assumes `AWS_MULTIPLAYER_ROLE_ARN` through OIDC and checks the account;
   5. runs `multiplayer_release.py deploy`, which:
-     - reads the token with `GetSecretValue` (stage `AWSCURRENT`);
+     - reads the token with `ssm:GetParameter`, or from its old secret while
+       the parameter isn't there or the role can't read it yet, and prints
+       which of the two it used;
      - validates its shape and prints `::add-mask::` before anything else;
      - copies the verified bundle into a temporary directory and re-checks
        the digest;
@@ -983,7 +985,7 @@ truncated hashes.
 | Symptom | Likely cause | Action |
 |---|---|---|
 | `multiplayer-deploy` fails at "Upload" with an authentication error | Token expired, revoked, or missing permission | Rotate the token (Owner setup steps 3–4), then re-run the job. |
-| Fails at "Upload" with "could not be read" | Secret missing or renamed, role not deployed, or wrong `AWS_MULTIPLAYER_ROLE_ARN` | Run the preflight with `--check-multiplayer-secret`. Check the bootstrap outputs. |
+| Fails at "Upload" with "could not be read" | Parameter missing or renamed, role not deployed, or wrong `AWS_MULTIPLAYER_ROLE_ARN` | Run the preflight with `--check-multiplayer-token`. Check the bootstrap outputs. |
 | Smoke: "does not report the expected artifact" | Edge propagation lag (retried) or a manual dashboard change | Re-run. If it persists, compare `/health` with `artifact.json`. |
 | Smoke: "did not refuse a hostile origin" | `ALLOWED_ORIGINS` widened | Fix `wrangler.toml`. Never use wildcards. |
 | Browser console shows a CSP `connect-src` violation | CSP not updated, or wrong origin | Owner setup step 6. |
@@ -1041,7 +1043,7 @@ needs a GitHub secret.
    There is no separate "Durable Objects" permission. Durable Object
    namespaces belong to the Worker script.
 
-4. **Store the token in AWS Secrets Manager** (production account,
+4. **Store the token in AWS Parameter Store** (production account,
    `us-west-2`). Run the helper yourself, with the AWS CLI signed in:
 
    ```bash
@@ -1050,14 +1052,38 @@ needs a GitHub secret.
 
    It asks you to paste the token without showing it, checks with Cloudflare
    that the token is active for that account, and stores the bare token under
-   `ian-photography/multiplayer/cloudflare-api-token`. The first run creates
-   the secret and later runs replace its value, so the same command rotates
+   `/ian-photography/multiplayer/cloudflare-api-token`. The first run creates
+   the parameter and later runs replace its value, so the same command rotates
    it. The token never reaches shell history, the process list or the output.
    Afterwards, delete any older token in Cloudflare.
 
-   Do not pass `--kms-key-id`. The default AWS-managed `aws/secretsmanager`
-   key has no monthly key charge, and its key policy lets the role decrypt
-   through Secrets Manager.
+   The parameter is a standard `SecureString` with the AWS-managed `aws/ssm`
+   key. Neither has a monthly charge, and that key's policy lets the role
+   decrypt through Parameter Store.
+
+   **Moving a token stored before January 2027.** It is still in Secrets
+   Manager, which charges for each secret. Releases keep working throughout:
+
+   1. Copy it with `./ops/multiplayer_store_token.sh --from-secrets-manager`.
+   2. Deploy the bootstrap stack (step 5). The change set should only
+      **Modify** `MultiplayerDeployRole`.
+   3. Check that the role may read it; this must print `allowed`:
+
+      ```bash
+      aws iam simulate-principal-policy --policy-source-arn \
+        arn:aws:iam::AWS_ACCOUNT_ID:role/ian-photography-github-production-multiplayer \
+        --action-names ssm:GetParameter --resource-arns \
+        arn:aws:ssm:us-west-2:AWS_ACCOUNT_ID:parameter/ian-photography/multiplayer/cloudflare-api-token \
+        --query 'EvaluationResults[].EvalDecision' --output text
+      ```
+
+   4. Delete the old secret. It can be restored for 30 days and costs nothing
+      meanwhile:
+
+      ```bash
+      aws secretsmanager delete-secret --region us-west-2 \
+        --secret-id ian-photography/multiplayer/cloudflare-api-token --recovery-window-in-days 30
+      ```
 
 5. **Deploy the updated CI bootstrap stack.** It adds the role
    `ian-photography-github-production-multiplayer` and the output
@@ -1070,7 +1096,7 @@ needs a GitHub secret.
      --provider-mode use-existing \
      --existing-provider-arn arn:aws:iam::AWS_ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com \
      --expected-account-id AWS_ACCOUNT_ID \
-     --check-multiplayer-secret
+     --check-multiplayer-token
    cfn-lint ops/ci_bootstrap_template.yaml
    aws cloudformation deploy \
      --region us-west-2 \
