@@ -222,7 +222,8 @@ describe('SharedAlbum access and gallery', () => {
   async function openShared(path = '/sharedalbum/code-1') {
     const view = renderShared(path)
     fireEvent.click(screen.getByRole('button', { name: 'Solve security check' }))
-    await screen.findByRole('heading', { name: 'Shared Photos' })
+    // An open photo hides the page behind it from assistive technology.
+    await screen.findByRole('heading', { name: 'Shared Photos', hidden: true })
     return view
   }
 
@@ -230,7 +231,7 @@ describe('SharedAlbum access and gallery', () => {
     await openShared('/sharedalbum/code-1?photo=p2')
     expect(screen.getByText('2 / 2')).toBeInTheDocument()
     // The check is only on the page while links are being renewed.
-    expect(screen.queryByRole('button', { name: 'Solve security check' })).toBeNull()
+    expect(screen.queryByText('Solve security check')).toBeNull()
     let renewed
     act(() => { renewed = refresh.callback('expiry', { signal: new AbortController().signal }) })
     const check = await screen.findByText('Solve security check')
