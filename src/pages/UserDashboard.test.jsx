@@ -323,6 +323,22 @@ describe('UserDashboard', () => {
     await waitFor(() => expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('photo could not be downloaded')))
   })
 
+  it('leaves one album’s ZIP error behind when another is opened', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.fetchAlbumsFiltered.mockResolvedValue([albums[0], { ...albums[0], albumId: 'second', title: 'Second album' }])
+    mounted()
+    fireEvent.click((await screen.findByText('Portraits')).closest('.cursor-pointer'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Download All' })).toBeEnabled())
+    zip.pollZipJob.mockRejectedValueOnce(new Error('ZIP failed'))
+    fireEvent.click(screen.getByRole('button', { name: 'Download All' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('ZIP failed')
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to/ }))
+    fireEvent.click((await screen.findByText('Second album')).closest('.cursor-pointer'))
+    expect(await screen.findByRole('img', { name: 'Photo 1 from Second album' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('renders initial, empty, and selected-image failure states', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     api.fetchAlbumsFiltered.mockRejectedValueOnce(new Error('load failed'))

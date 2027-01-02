@@ -295,6 +295,29 @@ describe('Photo Editor page', () => {
         expect(await screen.findByText('Choose a supported photo or camera RAW file.')).toBeInTheDocument()
     })
 
+    it('fits a pasted aspect ratio to the open photo and keeps a free crop', async () => {
+        const user = userEvent.setup()
+        const readClipboard = vi.spyOn(navigator.clipboard, 'readText')
+        const { container } = render(<Editor />)
+        await user.upload(container.querySelector('input[type="file"]'), new File(['jpeg'], 'wide.jpg', { type: 'image/jpeg' }))
+        await screen.findByText('wide')
+        await user.click(screen.getByText('Crop & geometry'))
+        const size = () => ['x', 'width', 'height'].map((side) => screen.getByRole('spinbutton', { name: `Crop ${side} value` }).value)
+        const paste = async (geometry) => {
+            readClipboard.mockResolvedValueOnce(JSON.stringify({ schema: 'ian-truong-photo-editor/settings-v1', adjustments: {}, geometry }))
+            await user.click(screen.getByRole('button', { name: 'Paste settings' }))
+        }
+        await user.click(screen.getByText('Settings'))
+
+        // A square copied from an upright 2:3 photo, pasted on this 2 x 1 one.
+        await paste({ aspect: '1:1', crop: { x: 0, y: 0.17, width: 1, height: 0.67 } })
+        await waitFor(() => expect(size()).toEqual(['25', '50', '100']))
+        expect(screen.getByRole('combobox', { name: 'Aspect ratio' })).toHaveTextContent('1 : 1')
+
+        await paste({ aspect: 'free', crop: { x: 0.1, y: 0.2, width: 0.6, height: 0.7 } })
+        await waitFor(() => expect(size()).toEqual(['10', '60', '70']))
+    })
+
     it('exposes every adjustment group without requiring a photo', async () => {
         const user = userEvent.setup()
         render(<Editor />)

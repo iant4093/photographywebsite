@@ -456,6 +456,19 @@ describe('ManageAlbums', () => {
     expect(screen.getAllByText('Link only').length).toBeGreaterThan(1)
   })
 
+  it('says an album is public when cancelling its schedule came too late', async () => {
+    const scheduled = { albumId: 'soon', title: 'Coming Soon', category: 'Travel', type: 'photo', visibility: 'unlisted', isShared: false, publishAt: '2030-01-01T17:00:00Z', createdAt: '2026-06-01T12:00:00.000Z' }
+    api.fetchAlbumsFilteredPage.mockResolvedValue({ items: [scheduled], nextCursor: null })
+    api.updateAlbum.mockResolvedValueOnce({ ...scheduled, visibility: 'public', publishAt: undefined })
+    mounted()
+    fireEvent.click(await screen.findByRole('button', { name: 'Link only' }))
+    await chooseAction('Coming Soon', 'Cancel schedule')
+    await waitFor(() => expect(api.updateAlbum).toHaveBeenCalledWith('admin-token', 'soon', { publishAt: null }))
+    expect(await screen.findByText('Album published.')).toBeInTheDocument()
+    expect(screen.queryByText('Schedule cancelled.')).toBeNull()
+    await waitFor(() => expect(screen.queryByText('Coming Soon')).toBeNull())
+  })
+
   it('publishes a scheduled album right away', async () => {
     const scheduled = { albumId: 'soon', title: 'Coming Soon', category: 'Travel', type: 'photo', visibility: 'unlisted', isShared: false, publishAt: '2030-01-01T17:00:00Z', createdAt: '2026-06-01T12:00:00.000Z' }
     api.fetchAlbumsFilteredPage.mockResolvedValue({ items: [scheduled], nextCursor: null })
