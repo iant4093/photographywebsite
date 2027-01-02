@@ -157,7 +157,7 @@ describe('PhotoZoomFrame detail upgrade', () => {
     })
 
     it('leaves the original for a zoom on a phone', async () => {
-        vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ matches: query === '(pointer: coarse)' }))
+        vi.stubGlobal('matchMedia', query => ({ matches: query === '(pointer: coarse)' }))
         const { unmount } = render(<PhotoZoomFrame {...props} />)
         await act(async () => vi.advanceTimersByTimeAsync(5000))
         expect(fetchImage).not.toHaveBeenCalled()
